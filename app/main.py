@@ -111,7 +111,7 @@ class ScoringAdminIn(ScoringIn):
 
 
 # Default from the Global-Proof specification: 10 / 5 / 1 / 0, per 100 words
-SPEC_SCORING = {"weights": {"critical": 10, "major": 5, "minor": 1, "neutral": 0}, "per": 100, "passScore": 95}
+SPEC_SCORING = {"weights": {"critical": 10, "major": 5, "minor": 1, "neutral": 0}, "per": 100, "passScore": 99}
 
 
 def platform_scoring(db: Session) -> dict:
