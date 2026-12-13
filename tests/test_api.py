@@ -127,7 +127,7 @@ def test_reports_history_and_public_verification(c):
     assert "تقرير صالح" in c.get("/verify/TQ-20261213-ABCDEF12?lang=ar").text
     assert c.get("/verify/TQ-20990101-00000000").status_code == 404
     assert c.delete("/reports/TQ-20261213-ABCDEF12", headers=auth(tok)).status_code == 200
-    assert "withdrawn" in c.get("/verify/TQ-20261213-ABCDEF12?lang=en").text
+    assert "cancelled" in c.get("/verify/TQ-20261213-ABCDEF12?lang=en").text
 
 
 def test_support_and_admin(c):
