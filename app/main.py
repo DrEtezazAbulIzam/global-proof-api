@@ -321,6 +321,19 @@ def devices(user: ME, db: DB, authorization: str | None = Header(default=None)) 
     return [device_out(d, cur) for d in ds]
 
 
+@app.delete("/devices")
+def remove_other_devices(user: ME, db: DB, authorization: str | None = Header(default=None)) -> dict:
+    """Sign out of every device except the one making the request."""
+    keep = device_id_from(authorization)
+    n = 0
+    for d in user.devices:
+        if d.id != keep and not d.revoked:
+            d.revoked = True
+            n += 1
+    db.commit()
+    return {"ok": True, "signed_out": n}
+
+
 @app.delete("/devices/{device_id}")
 def remove_device(device_id: int, user: ME, db: DB) -> dict:
     d = db.get(Device, device_id)

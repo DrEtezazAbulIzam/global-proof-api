@@ -85,6 +85,16 @@ def test_device_limit_and_removal(c):
     assert c.get("/me", headers=auth(second)).status_code == 401
 
 
+
+def test_sign_out_other_devices(c):
+    first = signup(c, "others@example.com")
+    other = c.post("/auth/login", json={"email": "others@example.com", "password": "correct horse 1", "device_name": "Phone"}).json()
+    r = c.delete("/devices", headers=auth(other))
+    assert r.status_code == 200 and r.json()["signed_out"] == 1
+    assert c.get("/me", headers=auth(first)).status_code == 401
+    assert c.get("/me", headers=auth(other)).status_code == 200
+    assert [d["name"] for d in c.get("/devices", headers=auth(other)).json()] == ["Phone"]
+
 REPORT = {"reference": "TQ-20261213-ABCDEF12", "file_name": "book.pdf", "file_sha256": "a" * 64, "pages": 25,
           "words": 8800, "dialect": "us", "reviewer_name": "Dr. R", "report_date": "2026-12-13", "score": 91.5,
           "passed": True, "counts": {"1": {"minor": 12}}, "shown": {"1": [5, 12]}}

@@ -31,7 +31,7 @@ T = {
 def verify_html(reference: str, r: dict | None, lang: str, public_url: str) -> str:
     t = T.get(lang, T["ar"])
     d = "rtl" if lang == "ar" else "ltr"
-    switch = " · ".join(f'<a href="?lang={code}"{" class=on" if code == lang else ""}>{name}</a>'
+    switch = "".join(f'<a href="?lang={code}"{" class=on" if code == lang else ""}>{name}</a>'
                         for code, name in (("ar", "العربية"), ("en", "English"), ("tr", "Türkçe")))
     if not r:
         status_html = f'<div class="st bad">✕ {t["missing"]}</div>'
@@ -66,9 +66,9 @@ document.getElementById('f').addEventListener('change', async (e) => {{
 <link rel="icon" href="/app/icon-32.png">
 <style>
 body{{margin:0;background:#F3EDF8;color:#14112B;font-family:Tajawal,"Segoe UI",Tahoma,system-ui,sans-serif;line-height:1.75}}
-header{{background:#311B42;color:#fff;padding:14px 20px;display:flex;align-items:center;gap:10px}}
-header img{{width:34px;height:34px;border-radius:8px}} header b{{font-size:19px}} header .sw{{margin-inline-start:auto;font-size:14px}}
-header a{{color:#E8DBF5;text-decoration:none}} header a.on{{color:#E4F23A;font-weight:bold}}
+header{{background:linear-gradient(120deg,#1D0F29,#311B42 45%,#703E98);border-bottom:3px solid #E4F23A;color:#fff;padding:12px 16px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}}
+header img{{width:34px;height:34px;border-radius:8px}} header b{{font-size:19px}} header .sw{{margin-inline-start:auto;display:flex;gap:6px;background:rgba(255,255,255,.1);padding:4px;border-radius:999px}}
+header a{{color:#fff;text-decoration:none;font-size:15px;font-weight:700;padding:8px 14px;border-radius:999px;min-height:40px;display:inline-flex;align-items:center}} header a.on{{background:#E4F23A;color:#14112B}}
 main{{max-width:640px;margin:24px auto;background:#fff;border-radius:18px;padding:24px}}
 h1{{font-size:22px;margin:0 0 14px}} h2{{font-size:16px;margin:0 0 10px}}
 .st{{padding:12px 16px;border-radius:12px;font-weight:bold;margin-bottom:16px}} .ok{{background:#E8F9D9;color:#1E6B12}} .bad{{background:#FDE2E3;color:#A1121A}}
