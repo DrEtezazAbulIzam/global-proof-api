@@ -12,6 +12,8 @@ migrations/   PostgreSQL schema
 deploy/       Docker Compose, Nginx, HTTPS, and setup notes for the server admin
 ```
 
+**Deployment: see [DEPLOY.md](DEPLOY.md).**
+
 ## Privacy
 Levels 1-2 run on the user's device; the PDF does not leave it. The server
 stores report metadata only. A PDF is uploaded for levels 3-4 only with the
