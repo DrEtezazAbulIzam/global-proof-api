@@ -20,10 +20,12 @@ from .config import settings
 from .db import Device, EmailToken, Report, Ticket, User, get_db, init_db, now
 from .security import (RateLimit, access_token, admin_user, check_password, current_user, hash_password, new_token,
                        optional_user, sha256)
+from .style import router as style_router
 from .verify_page import verify_html
 
 logging.basicConfig(level=logging.INFO)
 app = FastAPI(title="Tadqeeq API", version="1.0.0", docs_url="/docs", redoc_url=None)
+app.include_router(style_router)
 app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins, allow_credentials=False,
                    allow_methods=["*"], allow_headers=["*"])
 

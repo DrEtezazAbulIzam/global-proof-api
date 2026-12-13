@@ -1,0 +1,177 @@
+"""Levels 3 (stylistic editing) and 4 (structural editing) with the server's own model.
+
+The model runs locally (llama.cpp server, OpenAI-compatible API); no text leaves the server.
+The model is asked for JSON that follows a schema, and every answer is checked: a stylistic
+issue is kept only if the text it quotes really is in the paragraph, so the app can underline it.
+"""
+from __future__ import annotations
+
+import difflib
+import json
+import re
+import urllib.request
+
+from .config import settings
+
+LANG_NAME = {"ar": "Arabic", "en": "English", "tr": "Turkish"}
+DIALECT_NAME = {"us": "American", "uk": "British", "ca": "Canadian", "au": "Australian"}
+
+STYLE_KINDS = ["wordy", "unclear", "passive", "register", "repetition", "flow"]
+STRUCTURE_KINDS = ["order", "transition", "paragraph_length", "heading", "redundant", "missing"]
+
+STYLE_SCHEMA = {
+    "type": "object",
+    "properties": {"issues": {"type": "array", "maxItems": 3, "items": {
+        "type": "object",
+        "properties": {
+            "original": {"type": "string"},
+            "rewrite": {"type": "string"},
+            "kind": {"type": "string", "enum": STYLE_KINDS},
+            "explanation": {"type": "string"},
+        },
+        "required": ["original", "rewrite", "kind", "explanation"],
+    }}},
+    "required": ["issues"],
+}
+
+STRUCTURE_SCHEMA = {
+    "type": "object",
+    "properties": {"issues": {"type": "array", "maxItems": 8, "items": {
+        "type": "object",
+        "properties": {
+            "paragraph": {"type": "integer"},
+            "kind": {"type": "string", "enum": STRUCTURE_KINDS},
+            "note": {"type": "string"},
+        },
+        "required": ["paragraph", "kind", "note"],
+    }}},
+    "required": ["issues"],
+}
+
+
+def style_prompt(paragraph: str, lang: str, dialect: str) -> list[dict]:
+    return [
+        {"role": "system", "content": (
+            "You are a senior English stylistic editor (Editors Canada, level 3: stylistic editing). "
+            f"The text is in {DIALECT_NAME.get(dialect, 'American')} English. "
+            "Find at most 3 places where the paragraph would read clearly better: wordiness, unclear or ambiguous "
+            "phrasing, needless passive voice, wrong register, repetition, or poor flow. "
+            "Do NOT report spelling, grammar or punctuation mistakes; they are handled elsewhere. "
+            "If the paragraph is already good, return an empty list. "
+            "'original' must be copied EXACTLY from the paragraph (a phrase or one sentence). "
+            "'rewrite' is your improved English version of exactly that part. "
+            f"'explanation' is one short sentence in {LANG_NAME.get(lang, 'English')}. Answer with JSON only."
+        )},
+        {"role": "user", "content": paragraph},
+    ]
+
+
+def structure_prompt(paragraphs: list[str], lang: str) -> list[dict]:
+    numbered = "\n\n".join(f"[{i + 1}] {p[:700]}" for i, p in enumerate(paragraphs))
+    return [
+        {"role": "system", "content": (
+            "You are a senior English structural editor (Editors Canada, level 4: structural editing). "
+            "The document's paragraphs are numbered. Point out at most 8 real problems of organisation: "
+            "paragraphs in the wrong order, missing transitions, paragraphs that are too long or should be split, "
+            "missing or misleading headings, redundant sections, or missing content the reader needs. "
+            "Refer to the paragraph by its number. "
+            f"Write each 'note' in {LANG_NAME.get(lang, 'English')}, one or two short sentences with a concrete suggestion. "
+            "If the structure is good, return an empty list. Answer with JSON only."
+        )},
+        {"role": "user", "content": numbered},
+    ]
+
+
+def chat(messages: list[dict], schema: dict, max_tokens: int = 700) -> dict:
+    """One call to the local model; returns the parsed JSON answer."""
+    body = {
+        "model": settings.llm_model, "messages": messages, "temperature": 0.2, "max_tokens": max_tokens,
+        "response_format": {"type": "json_object", "schema": schema},
+    }
+    req = urllib.request.Request(f"{settings.llm_url}/chat/completions", data=json.dumps(body).encode(),
+                                 headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=settings.llm_timeout) as r:  # noqa: S310 (internal URL)
+        data = json.loads(r.read())
+    text = data["choices"][0]["message"]["content"]
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        # tolerate text around the JSON object
+        a, b = text.find("{"), text.rfind("}")
+        return json.loads(text[a:b + 1]) if a >= 0 < b else {"issues": []}
+
+
+def _find(paragraph: str, quote: str) -> int:
+    quote = quote.strip().strip('"“”')
+    if len(quote) < 3:
+        return -1
+    i = paragraph.find(quote)
+    if i < 0:
+        i = paragraph.lower().find(quote.lower())
+    return i
+
+
+def _words(t: str) -> list[str]:
+    return re.findall(r"[A-Za-z']+", t.lower())
+
+
+def is_stylistic(original: str, rewrite: str) -> bool:
+    """Keep only real rewordings: not a spelling/grammar fix (levels 1-2 handle those), not added content."""
+    a, b = original.strip(), rewrite.strip()
+    if not a or not b or _words(a) == _words(b):
+        return False
+    if len(b) > 1.6 * len(a) + 25:  # the model added sentences of its own
+        return False
+    ratio = difflib.SequenceMatcher(None, a.lower(), b.lower()).ratio()
+    if ratio > 0.9:  # one or two letters changed: a typo or agreement fix
+        return False
+    wa, wb = _words(a), _words(b)
+    if len(wa) == len(wb) and sum(x != y for x, y in zip(wa, wb)) == 1 and \
+            difflib.SequenceMatcher(None, " ".join(wa), " ".join(wb)).ratio() > 0.85:
+        return False  # a single word corrected, e.g. "have" -> "has"
+    return True
+
+
+def check_style(pid: int, paragraph: str, lang: str, dialect: str) -> list[dict]:
+    """Level 3 issues for one paragraph, with offsets inside the paragraph."""
+    if len(paragraph.split()) < 8:  # headings, captions: nothing to restyle
+        return []
+    ans = chat(style_prompt(paragraph, lang, dialect), STYLE_SCHEMA)
+    out, seen = [], set()
+    for it in (ans.get("issues") or [])[:3]:
+        orig, rewrite = str(it.get("original", "")), str(it.get("rewrite", "")).strip()
+        i = _find(paragraph, orig)
+        if i < 0 or not rewrite:
+            continue
+        orig = paragraph[i:i + len(orig.strip().strip('"“”'))]
+        if not is_stylistic(orig, rewrite) or (i, len(orig)) in seen:
+            continue
+        seen.add((i, len(orig)))
+        kind = it.get("kind") if it.get("kind") in STYLE_KINDS else "flow"
+        out.append({"paragraph": pid, "start": i, "end": i + len(orig), "level": 3, "kind": kind,
+                    "problem": orig, "suggestion": rewrite, "note": str(it.get("explanation", ""))[:300]})
+    return out
+
+
+def check_structure(paragraphs: list[dict], lang: str) -> list[dict]:
+    """Level 4 notes, attached to the first sentence of the paragraph they concern."""
+    texts = [p["text"] for p in paragraphs]
+    if len(texts) < 3:
+        return []
+    ans = chat(structure_prompt(texts, lang), STRUCTURE_SCHEMA, max_tokens=900)
+    out, seen = [], set()
+    for it in (ans.get("issues") or [])[:8]:
+        try:
+            n = int(it.get("paragraph", 0)) - 1
+        except (TypeError, ValueError):
+            continue
+        note = str(it.get("note", "")).strip()[:400]
+        if not 0 <= n < len(paragraphs) or not note or (n, it.get("kind")) in seen:
+            continue
+        seen.add((n, it.get("kind")))
+        text = texts[n]
+        end = next((k + 1 for k, ch in enumerate(text) if ch in ".!?" and k > 10), min(len(text), 120))
+        kind = it.get("kind") if it.get("kind") in STRUCTURE_KINDS else "order"
+        out.append({"paragraph": paragraphs[n]["id"], "start": 0, "end": end, "level": 4, "kind": kind,
+                    "problem": text[:end], "suggestion": None, "note": note})
+    return out

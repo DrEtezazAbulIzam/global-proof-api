@@ -96,6 +96,25 @@ engine = create_engine(
     pool_pre_ping=True,
     connect_args={"check_same_thread": False} if settings.database_url.startswith("sqlite") else {},
 )
+class StyleJob(Base):
+    """A level 3/4 (stylistic / structural) check running on the server's own model.
+    The text is kept only until the job finishes, then deleted; results are deleted once read."""
+    __tablename__ = "style_jobs"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    status: Mapped[str] = mapped_column(String(16), default="queued", index=True)  # queued|running|done|error
+    levels: Mapped[list] = mapped_column(JSON, default=list)
+    lang: Mapped[str] = mapped_column(String(4), default="en")
+    dialect: Mapped[str] = mapped_column(String(4), default="us")
+    payload: Mapped[list | None] = mapped_column(JSON, nullable=True)   # paragraphs; None once processed
+    progress: Mapped[int] = mapped_column(Integer, default=0)
+    total: Mapped[int] = mapped_column(Integer, default=0)
+    results: Mapped[list] = mapped_column(JSON, default=list)
+    error: Mapped[str] = mapped_column(String(200), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
 SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
 
 

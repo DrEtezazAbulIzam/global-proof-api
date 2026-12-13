@@ -31,5 +31,12 @@ class Settings:
     rate_limit = _env("RATE_LIMIT", "1") != "0"
     cors_origins = [o.strip() for o in _env("CORS_ORIGINS", "https://tadqeeq.elcdt.com,capacitor://localhost,http://localhost").split(",") if o.strip()]
 
+    # levels 3-4: the server's own model behind an OpenAI-compatible API (llama.cpp server)
+    llm_url = _env("LLM_URL", "http://llm:8080/v1").rstrip("/")
+    llm_model = _env("LLM_MODEL", "local")
+    llm_timeout = int(_env("LLM_TIMEOUT", "300"))
+    style_max_chars = int(_env("STYLE_MAX_CHARS", "400000"))   # about 120 pages
+    style_jobs_per_user = int(_env("STYLE_JOBS_PER_USER", "2"))  # running/queued at once
+
 
 settings = Settings()
