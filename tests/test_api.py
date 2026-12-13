@@ -203,3 +203,24 @@ def test_admin_reports_and_usage(c):
     assert c.patch(f"/admin/reports/{ref}", json={"revoked": False}, headers=auth(admin)).json()["revoked"] is False
     usage = c.get("/admin/usage", headers=auth(admin)).json()
     assert usage["reports"] >= 1 and "months" in usage
+
+
+def test_scoring_settings(c):
+    d = c.get("/settings/scoring").json()
+    assert d["weights"] == {"critical": 10, "major": 5, "minor": 1, "neutral": 0} and d["per"] == 100 and d["allow_user"]
+    user = signup(c, "scorer@example.com")
+    mine = {"weights": {"critical": 25, "major": 5, "minor": 1, "neutral": 0}, "per": 1000, "passScore": 75}
+    assert c.patch("/me", json={"scoring": mine}, headers=auth(user)).json()["scoring"]["per"] == 1000
+    assert c.patch("/me", json={"scoring": {**mine, "per": 7}}, headers=auth(user)).status_code == 422
+    ref = "TQ-20261213-0000DDDD"
+    r = c.post("/reports", json={**REPORT, "reference": ref, "scoring": mine}, headers=auth(user)).json()
+    assert r["scoring"]["weights"]["critical"] == 25
+    assert c.get(f"/reports/verify/{ref}").json()["scoring"]["per"] == 1000
+    admin = c.post("/auth/login", json={"email": "admin@example.com", "password": "correct horse 1",
+                                         "device_name": "Chrome", "platform": "web"}).json()
+    assert c.put("/admin/settings/scoring", json={**mine, "allow_user": False}, headers=auth(user)).status_code == 403
+    assert c.put("/admin/settings/scoring", json={**mine, "passScore": 80, "allow_user": False}, headers=auth(admin)).json()["passScore"] == 80
+    assert c.get("/settings/scoring").json()["allow_user"] is False
+    assert c.patch("/me", json={"scoring": mine}, headers=auth(user)).status_code == 403
+    assert c.patch("/me", json={"scoring_reset": True}, headers=auth(user)).json()["scoring"] is None
+    assert c.delete("/admin/settings/scoring", headers=auth(admin)).json()["per"] == 100

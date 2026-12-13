@@ -11,13 +11,13 @@ from typing import Annotated
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from . import mailer
 from .config import settings
-from .db import Device, EmailToken, Report, Ticket, User, get_db, init_db, now
+from .db import Device, EmailToken, Report, Setting, Ticket, User, get_db, init_db, now
 from .security import (RateLimit, access_token, admin_user, check_password, current_user, hash_password, new_token,
                        optional_user, sha256)
 from .style import router as style_router
@@ -85,11 +85,50 @@ class ResetIn(BaseModel):
 SIGNATURE_RE = re.compile(r"^data:image/(png|jpeg);base64,[A-Za-z0-9+/=]+$")
 
 
+class Weights(BaseModel):
+    critical: float = Field(ge=0, le=1000)
+    major: float = Field(ge=0, le=1000)
+    minor: float = Field(ge=0, le=1000)
+    neutral: float = Field(ge=0, le=1000)
+
+
+class ScoringIn(BaseModel):
+    """Quality-score settings: MQM weights, penalty per 100 or 1000 words, lowest passing score."""
+    weights: Weights
+    per: int
+    passScore: float = Field(ge=0, le=100)
+
+    @field_validator("per")
+    @classmethod
+    def _per(cls, v: int) -> int:
+        if v not in (100, 1000):
+            raise ValueError("per must be 100 or 1000")
+        return v
+
+
+class ScoringAdminIn(ScoringIn):
+    allow_user: bool = True
+
+
+# Default from the Global-Proof specification: 10 / 5 / 1 / 0, per 100 words
+SPEC_SCORING = {"weights": {"critical": 10, "major": 5, "minor": 1, "neutral": 0}, "per": 100, "passScore": 95}
+
+
+def platform_scoring(db: Session) -> dict:
+    row = db.get(Setting, "scoring")
+    v = dict(row.value) if row and row.value else {}
+    return {"weights": v.get("weights", SPEC_SCORING["weights"]), "per": v.get("per", SPEC_SCORING["per"]),
+            "passScore": v.get("passScore", SPEC_SCORING["passScore"]), "allow_user": v.get("allow_user", True)}
+
+
 class ProfileIn(BaseModel):
     name: str | None = Field(default=None, max_length=120)
     language: str | None = None
     # "" removes the signature; otherwise a PNG/JPEG data URL up to ~300 KB
     signature: str | None = Field(default=None, max_length=400_000)
+    # own score settings; send "reset": true to go back to the platform default
+    scoring: ScoringIn | None = None
+    scoring_reset: bool = False
 
 
 class PasswordIn(BaseModel):
@@ -110,6 +149,7 @@ class ReportIn(BaseModel):
     passed: bool
     counts: dict
     shown: dict
+    scoring: ScoringIn | None = None
 
 
 class SupportIn(BaseModel):
@@ -132,7 +172,7 @@ class TicketAdminIn(BaseModel):
 def user_out(u: User) -> dict:
     return {"id": u.id, "email": u.email, "name": u.name, "role": u.role, "language": u.language,
             "email_verified": u.email_verified, "created_at": u.created_at.isoformat(),
-            "signature": u.signature}
+            "signature": u.signature, "scoring": u.scoring}
 
 
 def device_out(d: Device, current: int | None = None) -> dict:
@@ -144,7 +184,7 @@ def report_out(r: Report) -> dict:
     return {"reference": r.reference, "file_name": r.file_name, "file_sha256": r.file_sha256, "pages": r.pages,
             "words": r.words, "dialect": r.dialect, "reviewer_name": r.reviewer_name, "report_date": r.report_date,
             "score": r.score, "passed": r.passed, "counts": r.counts, "shown": r.shown,
-            "created_at": r.created_at.isoformat(), "revoked": r.revoked,
+            "created_at": r.created_at.isoformat(), "revoked": r.revoked, "scoring": r.scoring,
             "verify_url": f"{settings.public_url}/verify/{r.reference}"}
 
 
@@ -308,6 +348,12 @@ def update_me(body: ProfileIn, user: ME, db: DB) -> dict:
         if body.signature and not SIGNATURE_RE.match(body.signature):
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "bad_signature")
         user.signature = body.signature or None
+    if body.scoring_reset:
+        user.scoring = None
+    elif body.scoring is not None:
+        if not platform_scoring(db)["allow_user"]:
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "scoring_locked")
+        user.scoring = body.scoring.model_dump()
     db.commit()
     return user_out(user)
 
@@ -579,3 +625,30 @@ def admin_update_report(reference: str, body: ReportAdminIn, _: ADMIN, db: DB) -
 def admin_usage(_: ADMIN, db: DB) -> dict:
     """Totals over every report on the platform, by level, severity and month."""
     return summarize_reports(list(db.scalars(select(Report))))
+
+
+# ------------------------------------------------------------------ quality-score settings
+@app.get("/settings/scoring")
+def get_scoring(db: DB) -> dict:
+    """Platform default for the quality score, and whether reviewers may change it for themselves."""
+    return platform_scoring(db)
+
+
+@app.put("/admin/settings/scoring")
+def set_scoring(body: ScoringAdminIn, _: ADMIN, db: DB) -> dict:
+    row = db.get(Setting, "scoring") or Setting(key="scoring")
+    row.value = body.model_dump()
+    row.updated_at = now()
+    db.add(row)
+    db.commit()
+    return platform_scoring(db)
+
+
+@app.delete("/admin/settings/scoring")
+def reset_scoring(_: ADMIN, db: DB) -> dict:
+    """Back to the specification default."""
+    row = db.get(Setting, "scoring")
+    if row:
+        db.delete(row)
+        db.commit()
+    return platform_scoring(db)

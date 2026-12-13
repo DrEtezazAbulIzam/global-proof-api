@@ -27,6 +27,8 @@ class User(Base):
     disabled: Mapped[bool] = mapped_column(Boolean, default=False)
     # reviewer's e-signature as a small PNG/JPEG data URL, set once in the account
     signature: Mapped[str | None] = mapped_column(Text, nullable=True, default=None)
+    # reviewer's own quality-score settings (weights, per, pass score); None = platform default
+    scoring: Mapped[dict | None] = mapped_column(JSON, nullable=True, default=None)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     devices: Mapped[list["Device"]] = relationship(back_populates="user", cascade="all, delete-orphan")
 
@@ -76,6 +78,8 @@ class Report(Base):
     shown: Mapped[dict] = mapped_column(JSON)   # {level: [shown, total]}
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     revoked: Mapped[bool] = mapped_column(Boolean, default=False)
+    # the score settings the report was computed with (printed on the report and the verification page)
+    scoring: Mapped[dict | None] = mapped_column(JSON, nullable=True, default=None)
 
 
 class Ticket(Base):
@@ -96,6 +100,14 @@ engine = create_engine(
     pool_pre_ping=True,
     connect_args={"check_same_thread": False} if settings.database_url.startswith("sqlite") else {},
 )
+class Setting(Base):
+    """Platform-wide settings edited from the admin dashboard (e.g. quality-score defaults)."""
+    __tablename__ = "settings"
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value: Mapped[dict] = mapped_column(JSON, default=dict)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
 class StyleJob(Base):
     """A level 3/4 (stylistic / structural) check running on the server's own model.
     The text is kept only until the job finishes, then deleted; results are deleted once read."""
@@ -118,8 +130,18 @@ class StyleJob(Base):
 SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
 
 
+# columns added after the first release: (table, column, SQL type)
+ADDED_COLUMNS = [("users", "signature", "TEXT"), ("users", "scoring", "JSON"), ("reports", "scoring", "JSON")]
+
+
 def init_db() -> None:
+    from sqlalchemy import inspect, text
     Base.metadata.create_all(engine)
+    insp = inspect(engine)
+    with engine.begin() as conn:
+        for table, column, sqltype in ADDED_COLUMNS:
+            if column not in {c["name"] for c in insp.get_columns(table)}:
+                conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {sqltype}"))
 
 
 def get_db():

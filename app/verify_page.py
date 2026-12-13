@@ -12,19 +12,25 @@ T = {
                words="الكلمات", reviewer="المدقق", date="تاريخ التقرير", score="درجة الجودة", result="النتيجة",
                passed="ناجح", failed="غير ناجح", issued="تاريخ التسجيل", check="التحقق من أن الملف هو نفسه الذي تم تدقيقه",
                choose="اختيار ملف PDF", same="مطابق: هذا هو الملف نفسه الذي تم تدقيقه", diff="غير مطابق: هذا الملف مختلف عن الملف الذي تم تدقيقه",
-               note="لا يُرفع الملف؛ تتم المقارنة على الجهاز نفسه.", fp="البصمة (SHA-256)"),
+               note="لا يُرفع الملف؛ تتم المقارنة على الجهاز نفسه.", fp="البصمة (SHA-256)", method="طريقة الحساب",
+               weights="الأوزان: حرج {critical} · كبير {major} · بسيط {minor} · محايد {neutral}",
+               formula="الدرجة = 100 − (مجموع الأوزان × {per} ÷ عدد الكلمات) · حد النجاح {pass}"),
     "en": dict(title="Verify a proofreading report", valid="Valid, registered report", revoked="This report was withdrawn by its issuer",
                missing="No report exists with this reference", ref="Reference", doc="Document", pages="Pages",
                words="Words", reviewer="Reviewer", date="Report date", score="Quality score", result="Result",
                passed="Pass", failed="Does not pass", issued="Registered on", check="Check that a file is the one that was proofread",
                choose="Choose a PDF", same="Match: this is the exact file that was proofread", diff="No match: this file differs from the proofread file",
-               note="The file is not uploaded; it is compared on your device.", fp="Fingerprint (SHA-256)"),
+               note="The file is not uploaded; it is compared on your device.", fp="Fingerprint (SHA-256)", method="How the score was computed",
+               weights="Weights: critical {critical} · major {major} · minor {minor} · neutral {neutral}",
+               formula="Score = 100 − (sum of weights × {per} ÷ words) · pass from {pass}"),
     "tr": dict(title="Düzelti raporunu doğrulayın", valid="Geçerli, kayıtlı rapor", revoked="Bu rapor düzenleyeni tarafından geri çekildi",
                missing="Bu referansla bir rapor bulunamadı", ref="Referans", doc="Belge", pages="Sayfa",
                words="Sözcük", reviewer="Düzeltmen", date="Rapor tarihi", score="Kalite puanı", result="Sonuç",
                passed="Geçti", failed="Geçmedi", issued="Kayıt tarihi", check="Bir dosyanın denetlenen dosya olduğunu doğrulayın",
                choose="PDF seçin", same="Eşleşiyor: denetlenen dosyanın aynısı", diff="Eşleşmiyor: bu dosya denetlenen dosyadan farklı",
-               note="Dosya yüklenmez; karşılaştırma cihazınızda yapılır.", fp="Parmak izi (SHA-256)"),
+               note="Dosya yüklenmez; karşılaştırma cihazınızda yapılır.", fp="Parmak izi (SHA-256)", method="Puanın hesaplanması",
+               weights="Ağırlıklar: kritik {critical} · büyük {major} · küçük {minor} · nötr {neutral}",
+               formula="Puan = 100 − (ağırlık toplamı × {per} ÷ sözcük sayısı) · geçme {pass}"),
 }
 
 
@@ -44,6 +50,12 @@ def verify_html(reference: str, r: dict | None, lang: str, public_url: str) -> s
                 (t["date"], f'<span dir="ltr">{escape(r["report_date"])}</span>'),
                 (t["score"], f'{r["score"]} — {t["passed"] if r["passed"] else t["failed"]}'),
                 (t["issued"], f'<span dir="ltr">{escape(r["created_at"][:10])}</span>')]
+        sc = r.get("scoring")
+        if sc:
+            fmt = lambda x: f"{x:g}" if isinstance(x, (int, float)) else escape(str(x))  # noqa: E731
+            w = {k: fmt(v) for k, v in sc["weights"].items()}
+            rows.insert(7, (t["method"], f'{t["weights"].format(**w)}<br><span class="muted small">'
+                                         f'{t["formula"].format(per=fmt(sc["per"]), **{"pass": fmt(sc["passScore"])})}</span>'))
         body = "<table>" + "".join(f"<tr><th>{k}</th><td>{v}</td></tr>" for k, v in rows) + "</table>"
         body += f"""<div class="box"><h2>{t["check"]}</h2>
 <label class="btn">{t["choose"]}<input type="file" accept="application/pdf,.pdf" id="f" hidden></label>
