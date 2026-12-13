@@ -121,6 +121,18 @@ def platform_scoring(db: Session) -> dict:
             "passScore": v.get("passScore", SPEC_SCORING["passScore"]), "allow_user": v.get("allow_user", True)}
 
 
+class ReportSettingsIn(BaseModel):
+    """Platform report options set by the administration."""
+    qr: bool = True              # verification QR code on reports by default
+    allow_user: bool = True      # reviewers may switch it on or off for themselves
+
+
+def platform_report(db: Session) -> dict:
+    row = db.get(Setting, "report")
+    v = dict(row.value) if row and row.value else {}
+    return {"qr": v.get("qr", True), "allow_user": v.get("allow_user", True)}
+
+
 class Letterhead(BaseModel):
     logo: str | None = Field(default=None, max_length=400_000)   # data URL; None = the default logo
     name: str = Field(default="", max_length=160)                 # institution, first line
@@ -132,6 +144,8 @@ class ReportPrefsIn(BaseModel):
     template: str = Field(default="academic", pattern="^(academic|standard)$")
     letterhead: Letterhead | None = None                          # None = the default letterhead
     display_name: str = Field(default="", max_length=300)         # name shown on reports (may be several lines)
+    language: str = Field(default="en", pattern="^(en|ar|tr)$")   # language of the academic report
+    qr: bool | None = None                                        # None = the platform default
 
 
 class ProfileIn(BaseModel):
@@ -382,7 +396,11 @@ def update_me(body: ProfileIn, user: ME, db: DB) -> dict:
         lh = body.report_prefs.letterhead
         if lh and lh.logo and not SIGNATURE_RE.match(lh.logo):
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "bad_signature")
-        user.report_prefs = body.report_prefs.model_dump()
+        prefs = body.report_prefs.model_dump()
+        old_qr = (user.report_prefs or {}).get("qr")
+        if prefs["qr"] != old_qr and not platform_report(db)["allow_user"]:
+            prefs["qr"] = old_qr  # the administration decides
+        user.report_prefs = prefs
     if body.scoring_reset:
         if user.scoring is not None:
             db.add(ScoringChange(user_id=user.id, actor_id=user.id, action="reset", value=None))
@@ -699,6 +717,20 @@ def reset_scoring(_: ADMIN, db: DB) -> dict:
     db.commit()
     return platform_scoring(db)
 
+@app.get("/settings/report")
+def get_report_settings(db: DB) -> dict:
+    """Platform report options: QR code by default, and whether reviewers may change it."""
+    return platform_report(db)
+
+
+@app.put("/admin/settings/report")
+def set_report_settings(body: ReportSettingsIn, _: ADMIN, db: DB) -> dict:
+    row = db.get(Setting, "report") or Setting(key="report")
+    row.value = body.model_dump()
+    row.updated_at = now()
+    db.add(row)
+    db.commit()
+    return platform_report(db)
 
 
 def _history(rows: list[ScoringChange], db: Session) -> list[dict]:

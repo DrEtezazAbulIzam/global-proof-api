@@ -1,12 +1,12 @@
 services:
   api:
     build: .
-    image: tadqeeq-api
-    container_name: tadqeeq-api
+    image: global-proof-api
+    container_name: global-proof-api
     restart: unless-stopped
     env_file: .env
     environment:
-      DATABASE_URL: postgresql+psycopg://tadqeeq:${POSTGRES_PASSWORD}@db:5432/tadqeeq
+      DATABASE_URL: postgresql+psycopg://globalproof:${POSTGRES_PASSWORD}@db:5432/globalproof
     depends_on:
       db:
         condition: service_healthy
@@ -16,13 +16,13 @@ services:
   # levels 3-4: processes jobs one at a time with the local model
   worker:
     build: .
-    image: tadqeeq-api
-    container_name: tadqeeq-worker
+    image: global-proof-api
+    container_name: global-proof-worker
     restart: unless-stopped
     command: ["python", "-m", "app.style"]
     env_file: .env
     environment:
-      DATABASE_URL: postgresql+psycopg://tadqeeq:${POSTGRES_PASSWORD}@db:5432/tadqeeq
+      DATABASE_URL: postgresql+psycopg://globalproof:${POSTGRES_PASSWORD}@db:5432/globalproof
       LLM_URL: http://llm:8080/v1
     depends_on:
       db:
@@ -30,14 +30,14 @@ services:
       api:
         condition: service_started
 
-  # downloads the model once (about 4.7 GB) into the tadqeeq-models volume, then exits
+  # downloads the model once (about 4.7 GB) into the global-proof-models volume, then exits
   model-init:
     image: curlimages/curl:8.11.1
-    container_name: tadqeeq-model-init
+    container_name: global-proof-model-init
     restart: "no"
     user: "0:0"
     volumes:
-      - tadqeeq-models:/models
+      - global-proof-models:/models
     entrypoint: ["sh", "-c"]
     command:
       - >-
@@ -51,12 +51,12 @@ services:
   # the model server (llama.cpp, OpenAI-compatible API); only reachable inside Docker
   llm:
     image: ghcr.io/ggml-org/llama.cpp:server
-    container_name: tadqeeq-llm
+    container_name: global-proof-llm
     restart: unless-stopped
     command: ["-m", "/models/model.gguf", "--host", "0.0.0.0", "--port", "8080",
               "-c", "8192", "-t", "${LLM_THREADS:-6}", "--parallel", "1"]
     volumes:
-      - tadqeeq-models:/models:ro
+      - global-proof-models:/models:ro
     depends_on:
       model-init:
         condition: service_completed_successfully
@@ -68,25 +68,25 @@ services:
 
   db:
     image: postgres:16-alpine
-    container_name: tadqeeq-db
+    container_name: global-proof-db
     restart: unless-stopped
     environment:
-      POSTGRES_DB: tadqeeq
-      POSTGRES_USER: tadqeeq
+      POSTGRES_DB: globalproof
+      POSTGRES_USER: globalproof
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
     volumes:
-      - tadqeeq-db:/var/lib/postgresql/data
+      - global-proof-db:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U tadqeeq -d tadqeeq"]
+      test: ["CMD-SHELL", "pg_isready -U globalproof -d globalproof"]
       interval: 5s
       timeout: 3s
       retries: 20
 
 # fixed names, so the files are always in the same place on the server:
-#   /var/lib/docker/volumes/tadqeeq-db/_data          database
-#   /var/lib/docker/volumes/tadqeeq-models/_data      AI model (model.gguf)
+#   /var/lib/docker/volumes/global-proof-db/_data          database
+#   /var/lib/docker/volumes/global-proof-models/_data      AI model (model.gguf)
 volumes:
-  tadqeeq-db:
-    name: tadqeeq-db
-  tadqeeq-models:
-    name: tadqeeq-models
+  global-proof-db:
+    name: global-proof-db
+  global-proof-models:
+    name: global-proof-models

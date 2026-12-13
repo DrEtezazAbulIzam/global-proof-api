@@ -283,3 +283,20 @@ def test_report_prefs_and_gp_reference(c):
     assert c.patch("/me", json={"report_prefs": bad}, headers=auth(tok)).status_code == 400
     assert c.patch("/me", json={"report_prefs": {**prefs, "template": "other"}}, headers=auth(tok)).status_code == 422
     assert c.post("/reports", json={**REPORT, "reference": "GP-20261213-0000FFFF"}, headers=auth(tok)).status_code == 201
+
+
+def test_report_settings_qr_and_language(c):
+    assert c.get("/settings/report").json() == {"qr": True, "allow_user": True}
+    tok = signup(c, "qr@example.com")
+    prefs = {"template": "academic", "display_name": "", "letterhead": None, "language": "ar", "qr": False}
+    me = c.patch("/me", json={"report_prefs": prefs}, headers=auth(tok)).json()
+    assert me["report_prefs"]["language"] == "ar" and me["report_prefs"]["qr"] is False
+    assert c.patch("/me", json={"report_prefs": {**prefs, "language": "fr"}}, headers=auth(tok)).status_code == 422
+    admin = c.post("/auth/login", json={"email": "admin@example.com", "password": "correct horse 1",
+                                         "device_name": "Chrome", "platform": "web"}).json()
+    assert c.put("/admin/settings/report", json={"qr": True, "allow_user": False}, headers=auth(tok)).status_code == 403
+    assert c.put("/admin/settings/report", json={"qr": True, "allow_user": False}, headers=auth(admin)).json()["allow_user"] is False
+    # locked: the reviewer's QR choice no longer changes
+    me = c.patch("/me", json={"report_prefs": {**prefs, "qr": True}}, headers=auth(tok)).json()
+    assert me["report_prefs"]["qr"] is False
+    c.put("/admin/settings/report", json={"qr": True, "allow_user": True}, headers=auth(admin))

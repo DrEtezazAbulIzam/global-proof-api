@@ -6,7 +6,7 @@ Three repositories run on the server, each as **its own Docker container(s)**:
 
 | repo | containers | port (server only) | serves |
 |---|---|---|---|
-| `global-proof-api` (this repo) | `tadqeeq-api`, `tadqeeq-worker`, `tadqeeq-llm`, `tadqeeq-db` (PostgreSQL) | `127.0.0.1:8000` | API: accounts, devices, reports, statistics, support, admin, score settings, levels 3-4; public `/verify/` page |
+| `global-proof-api` (this repo) | `global-proof-api`, `global-proof-worker`, `global-proof-llm`, `global-proof-db` (PostgreSQL) | `127.0.0.1:8000` | API: accounts, devices, reports, statistics, support, admin, score settings, levels 3-4; public `/verify/` page |
 | `global-proof-web` | `global-proof-web` | `127.0.0.1:8081` | public site, web version of the app, model files |
 | `global-proof-dashboard` | `global-proof-dashboard` | `127.0.0.1:8082` | administration site |
 
@@ -46,24 +46,24 @@ nano .env        # fill POSTGRES_PASSWORD, SECRET_KEY (openssl rand -base64 48),
 docker compose up -d --build
 curl http://127.0.0.1:8000/health     # -> {"ok":true}
 ```
-- The database lives in the Docker volume `tadqeeq-db` (kept across updates).
+- The database lives in the Docker volume `global-proof-db` (kept across updates).
 - The account registered with `ADMIN_EMAIL` becomes the administrator.
 - Existing databases are updated automatically on start (new columns are added; nothing is removed).
 - API documentation: https://global-proof.elcdt.com/api/docs
 - The first start also **downloads the AI model for levels 3-4 (about 4.7 GB)** into the volume
-  `tadqeeq-models`; this happens once and can take a while. Follow it with `docker compose logs -f model-init`.
+  `global-proof-models`; this happens once and can take a while. Follow it with `docker compose logs -f model-init`.
   Until it finishes, levels 1-2 work normally and the app shows levels 3-4 as unavailable.
 
 ### Where the models are (nothing to copy by hand)
 | model | used for | where | how it gets there |
 |---|---|---|---|
-| Qwen2.5-7B-Instruct (Q4_K_M, ~4.7 GB, Apache-2.0) | advanced analysis: contextual grammar (level 2), levels 3-4 | Docker volume `tadqeeq-models` → on the server: `/var/lib/docker/volumes/tadqeeq-models/_data/model.gguf` | downloaded automatically by `model-init` on the first `docker compose up` |
-| GECToR + tokenizer (~130 MB) | levels 1-2 on the user's device | inside the global-proof-web image: `/usr/share/nginx/html/models/v1/` (served at `/models/v1/`) | built from `models/tadqeeq-models-v1.tar.gz` in global-proof-web |
+| Qwen2.5-7B-Instruct (Q4_K_M, ~4.7 GB, Apache-2.0) | advanced analysis: contextual grammar (level 2), levels 3-4 | Docker volume `global-proof-models` → on the server: `/var/lib/docker/volumes/global-proof-models/_data/model.gguf` | downloaded automatically by `model-init` on the first `docker compose up` |
+| GECToR + tokenizer (~130 MB) | levels 1-2 on the user's device | inside the global-proof-web image: `/usr/share/nginx/html/models/v1/` (served at `/models/v1/`) | built from `models/global-proof-models-v1.tar.gz` in global-proof-web |
 
 If the server cannot download from huggingface.co, download the file elsewhere and copy it in:
 ```bash
-docker volume create tadqeeq-models
-sudo cp Qwen2.5-7B-Instruct-Q4_K_M.gguf /var/lib/docker/volumes/tadqeeq-models/_data/model.gguf
+docker volume create global-proof-models
+sudo cp Qwen2.5-7B-Instruct-Q4_K_M.gguf /var/lib/docker/volumes/global-proof-models/_data/model.gguf
 docker compose up -d          # model-init sees the file and skips the download
 ```
 The file name must be exactly `model.gguf`. Check: `docker compose logs model-init` → "model already present" or "done".
@@ -71,8 +71,8 @@ The file name must be exactly `model.gguf`. Check: `docker compose logs model-in
 ### Advanced analysis (AI) — nothing to configure
 | container | role |
 |---|---|
-| `tadqeeq-llm` | the model (Qwen2.5-7B-Instruct, Apache-2.0) served by llama.cpp, reachable only inside Docker |
-| `tadqeeq-worker` | takes one job at a time from the queue, so the server is never overloaded |
+| `global-proof-llm` | the model (Qwen2.5-7B-Instruct, Apache-2.0) served by llama.cpp, reachable only inside Docker |
+| `global-proof-worker` | takes one job at a time from the queue, so the server is never overloaded |
 
 - Only the text of a document is sent (never the PDF), and it is deleted as soon as the job ends.
 - With the advanced analysis the model also checks grammar that needs the meaning of the text (tense, prepositions,
@@ -94,7 +94,7 @@ Without SMTP settings the API still works, but emails are only written to the lo
 
 ## Backups
 ```bash
-docker exec tadqeeq-db pg_dump -U tadqeeq tadqeeq | gzip > /root/backups/tadqeeq-$(date +%F).sql.gz
+docker exec global-proof-db pg_dump -U globalproof globalproof | gzip > /root/backups/global-proof-$(date +%F).sql.gz
 ```
 (add to cron daily). The server never stores documents, only report data.
 
