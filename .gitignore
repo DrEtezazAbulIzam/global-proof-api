@@ -2,3 +2,5 @@
 __pycache__/
 *.db
 .pytest_cache/
+models/*.gguf
+models/*.part

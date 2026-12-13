@@ -30,14 +30,14 @@ services:
       api:
         condition: service_started
 
-  # downloads the model once (about 4.7 GB) into the global-proof-models volume, then exits
+  # downloads the model once (about 4.7 GB) into the project folder models/, then exits
   model-init:
     image: curlimages/curl:8.11.1
     container_name: global-proof-model-init
     restart: "no"
     user: "0:0"
     volumes:
-      - global-proof-models:/models
+      - ./models:/models
     entrypoint: ["sh", "-c"]
     command:
       - >-
@@ -56,7 +56,7 @@ services:
     command: ["-m", "/models/model.gguf", "--host", "0.0.0.0", "--port", "8080",
               "-c", "8192", "-t", "${LLM_THREADS:-6}", "--parallel", "1"]
     volumes:
-      - global-proof-models:/models:ro
+      - ./models:/models:ro
     depends_on:
       model-init:
         condition: service_completed_successfully
@@ -82,11 +82,8 @@ services:
       timeout: 3s
       retries: 20
 
-# fixed names, so the files are always in the same place on the server:
-#   /var/lib/docker/volumes/global-proof-db/_data          database
-#   /var/lib/docker/volumes/global-proof-models/_data      AI model (model.gguf)
+# the AI model is a file inside this project: models/model.gguf (not in Git)
+# the database keeps a fixed name: /var/lib/docker/volumes/global-proof-db/_data
 volumes:
   global-proof-db:
     name: global-proof-db
-  global-proof-models:
-    name: global-proof-models

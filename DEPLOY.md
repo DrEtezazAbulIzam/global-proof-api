@@ -51,19 +51,18 @@ curl http://127.0.0.1:8000/health     # -> {"ok":true}
 - Existing databases are updated automatically on start (new columns are added; nothing is removed).
 - API documentation: https://global-proof.elcdt.com/api/docs
 - The first start also **downloads the AI model for levels 3-4 (about 4.7 GB)** into the volume
-  `global-proof-models`; this happens once and can take a while. Follow it with `docker compose logs -f model-init`.
+  the project folder `models/`; this happens once and can take a while. Follow it with `docker compose logs -f model-init`.
   Until it finishes, levels 1-2 work normally and the app shows levels 3-4 as unavailable.
 
 ### Where the models are (nothing to copy by hand)
 | model | used for | where | how it gets there |
 |---|---|---|---|
-| Qwen2.5-7B-Instruct (Q4_K_M, ~4.7 GB, Apache-2.0) | advanced analysis: contextual grammar (level 2), levels 3-4 | Docker volume `global-proof-models` → on the server: `/var/lib/docker/volumes/global-proof-models/_data/model.gguf` | downloaded automatically by `model-init` on the first `docker compose up` |
+| Qwen2.5-7B-Instruct (Q4_K_M, ~4.7 GB, Apache-2.0) | advanced analysis: contextual grammar (level 2), levels 3-4 | inside this project: `models/model.gguf` | downloaded automatically by `model-init` on the first `docker compose up` |
 | GECToR + tokenizer (~130 MB) | levels 1-2 on the user's device | inside the global-proof-web image: `/usr/share/nginx/html/models/v1/` (served at `/models/v1/`) | built from `models/global-proof-models-v1.tar.gz` in global-proof-web |
 
 If the server cannot download from huggingface.co, download the file elsewhere and copy it in:
 ```bash
-docker volume create global-proof-models
-sudo cp Qwen2.5-7B-Instruct-Q4_K_M.gguf /var/lib/docker/volumes/global-proof-models/_data/model.gguf
+cp Qwen2.5-7B-Instruct-Q4_K_M.gguf models/model.gguf
 docker compose up -d          # model-init sees the file and skips the download
 ```
 The file name must be exactly `model.gguf`. Check: `docker compose logs model-init` → "model already present" or "done".
