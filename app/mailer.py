@@ -11,14 +11,14 @@ log = logging.getLogger("tadqeeq.mail")
 
 T = {
     "verify": {
-        "ar": ("تأكيد بريدك الإلكتروني في تدقيق", "أهلاً {name}،", "اضغط الزر لتأكيد بريدك الإلكتروني. صلاحية الرابط 48 ساعة.", "تأكيد البريد"),
-        "en": ("Confirm your email for Tadqeeq", "Hello {name},", "Press the button to confirm your email address. The link is valid for 48 hours.", "Confirm email"),
-        "tr": ("Tadqeeq e-posta adresinizi doğrulayın", "Merhaba {name},", "E-posta adresinizi doğrulamak için düğmeye basın. Bağlantı 48 saat geçerlidir.", "E-postayı doğrula"),
+        "ar": ("تأكيد البريد الإلكتروني في Global-Proof", "مرحباً {name}،", "يُؤكَّد البريد الإلكتروني بالضغط على الزر أدناه. صلاحية الرابط 48 ساعة.", "تأكيد البريد الإلكتروني"),
+        "en": ("Confirm your email for Global-Proof", "Hello {name},", "Press the button to confirm your email address. The link is valid for 48 hours.", "Confirm email"),
+        "tr": ("Global-Proof e-posta adresinizi doğrulayın", "Merhaba {name},", "E-posta adresinizi doğrulamak için düğmeye basın. Bağlantı 48 saat geçerlidir.", "E-postayı doğrula"),
     },
     "reset": {
-        "ar": ("إعادة تعيين كلمة المرور في تدقيق", "أهلاً {name}،", "طلبت إعادة تعيين كلمة المرور. صلاحية الرابط ساعة واحدة. إذا لم تطلب ذلك فتجاهل هذه الرسالة.", "تعيين كلمة مرور جديدة"),
-        "en": ("Reset your Tadqeeq password", "Hello {name},", "You asked to reset your password. The link is valid for one hour. If this was not you, ignore this email.", "Set a new password"),
-        "tr": ("Tadqeeq şifrenizi sıfırlayın", "Merhaba {name},", "Şifrenizi sıfırlamak istediniz. Bağlantı bir saat geçerlidir. Bu isteği siz yapmadıysanız bu e-postayı yok sayın.", "Yeni şifre belirle"),
+        "ar": ("إعادة تعيين كلمة المرور في Global-Proof", "مرحباً {name}،", "وصل طلب لإعادة تعيين كلمة المرور. صلاحية الرابط ساعة واحدة. وإذا لم يكن الطلب من صاحب الحساب، فيمكن تجاهل هذه الرسالة.", "تعيين كلمة مرور جديدة"),
+        "en": ("Reset your Global-Proof password", "Hello {name},", "You asked to reset your password. The link is valid for one hour. If this was not you, ignore this email.", "Set a new password"),
+        "tr": ("Global-Proof şifrenizi sıfırlayın", "Merhaba {name},", "Şifrenizi sıfırlamak istediniz. Bağlantı bir saat geçerlidir. Bu isteği siz yapmadıysanız bu e-postayı yok sayın.", "Yeni şifre belirle"),
     },
 }
 
@@ -31,7 +31,7 @@ def render(kind: str, lang: str, name: str, link: str) -> tuple[str, str, str]:
     html = f"""<!doctype html><html dir="{d}"><body style="margin:0;background:#F3EDF8;font-family:Tahoma,Arial,sans-serif">
 <table width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:28px 12px">
 <table width="520" cellpadding="0" cellspacing="0" style="background:#fff;border-radius:16px;overflow:hidden">
-<tr><td style="background:#311B42;color:#fff;padding:18px 24px;font-size:20px;font-weight:bold">Tadqeeq · تدقيق</td></tr>
+<tr><td style="background:#311B42;color:#fff;padding:18px 24px;font-size:20px;font-weight:bold">Global-Proof</td></tr>
 <tr><td style="padding:24px;color:#14112B;font-size:15px;line-height:1.7" dir="{d}">
 <p style="margin:0 0 8px">{escape(hello)}</p><p style="margin:0 0 20px">{escape(body)}</p>
 <a href="{escape(link)}" style="display:inline-block;background:#E4F23A;color:#14112B;text-decoration:none;font-weight:bold;padding:12px 22px;border-radius:999px">{escape(button)}</a>

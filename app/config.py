@@ -21,7 +21,7 @@ class Settings:
     smtp_port = int(_env("SMTP_PORT", "587"))
     smtp_user = _env("SMTP_USER")
     smtp_password = _env("SMTP_PASSWORD")
-    smtp_from = _env("SMTP_FROM", "Tadqeeq <no-reply@elcdt.com>")
+    smtp_from = _env("SMTP_FROM", "Global-Proof <no-reply@elcdt.com>")
     smtp_tls = _env("SMTP_TLS", "starttls")  # starttls | ssl | none
     # where support messages are forwarded (comma separated)
     support_inbox = [e.strip() for e in _env("SUPPORT_INBOX").split(",") if e.strip()]

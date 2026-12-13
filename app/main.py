@@ -1,4 +1,4 @@
-"""Tadqeeq API.
+"""Global-Proof API.
 
 Served behind the server's Nginx at https://tadqeeq.elcdt.com/api/ (prefix stripped)
 and https://tadqeeq.elcdt.com/verify/<reference> (public report verification page).
@@ -24,7 +24,7 @@ from .style import router as style_router
 from .verify_page import verify_html
 
 logging.basicConfig(level=logging.INFO)
-app = FastAPI(title="Tadqeeq API", version="1.0.0", docs_url="/docs", redoc_url=None)
+app = FastAPI(title="Global-Proof API", version="1.0.0", docs_url="/docs", redoc_url=None)
 app.include_router(style_router)
 app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins, allow_credentials=False,
                    allow_methods=["*"], allow_headers=["*"])
@@ -464,7 +464,7 @@ def support(body: SupportIn, db: DB, user: User | None = Depends(optional_user))
     db.add(t)
     db.commit()
     for inbox in settings.support_inbox:
-        mailer.send(inbox, f"[Tadqeeq #{t.id}] {body.subject}",
+        mailer.send(inbox, f"[Global-Proof #{t.id}] {body.subject}",
                     f"From: {body.name} <{body.email}>\nUser id: {user.id if user else '-'}\n\n{body.message}")
     return {"id": t.id}
 

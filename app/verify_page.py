@@ -10,9 +10,9 @@ T = {
     "ar": dict(title="التحقق من تقرير التدقيق", valid="تقرير صالح ومسجّل", revoked="تم إلغاء هذا التقرير من قِبل مُصدِره",
                missing="لا يوجد تقرير بهذا الرقم المرجعي", ref="الرقم المرجعي", doc="المستند", pages="الصفحات",
                words="الكلمات", reviewer="المدقق", date="تاريخ التقرير", score="درجة الجودة", result="النتيجة",
-               passed="ناجح", failed="غير ناجح", issued="تاريخ التسجيل", check="تحقّق من أن الملف هو نفسه الذي تم تدقيقه",
-               choose="اختر ملف PDF", same="مطابق: هذا هو الملف نفسه الذي تم تدقيقه", diff="غير مطابق: هذا الملف مختلف عن الملف الذي تم تدقيقه",
-               note="لا يُرفع الملف؛ تتم المقارنة على جهازك.", fp="البصمة (SHA-256)"),
+               passed="ناجح", failed="غير ناجح", issued="تاريخ التسجيل", check="التحقق من أن الملف هو نفسه الذي تم تدقيقه",
+               choose="اختيار ملف PDF", same="مطابق: هذا هو الملف نفسه الذي تم تدقيقه", diff="غير مطابق: هذا الملف مختلف عن الملف الذي تم تدقيقه",
+               note="لا يُرفع الملف؛ تتم المقارنة على الجهاز نفسه.", fp="البصمة (SHA-256)"),
     "en": dict(title="Verify a proofreading report", valid="Valid, registered report", revoked="This report was withdrawn by its issuer",
                missing="No report exists with this reference", ref="Reference", doc="Document", pages="Pages",
                words="Words", reviewer="Reviewer", date="Report date", score="Quality score", result="Result",
@@ -62,7 +62,7 @@ document.getElementById('f').addEventListener('change', async (e) => {{
 </script>"""
     return f"""<!doctype html><html lang="{lang}" dir="{d}"><head><meta charset="utf-8"><link rel="stylesheet" href="/app/fonts/fonts.css">
 <meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
-<title>{t["title"]} · Tadqeeq</title>
+<title>{t["title"]} · Global-Proof</title>
 <link rel="icon" href="/app/icon-32.png">
 <style>
 body{{margin:0;background:#F3EDF8;color:#14112B;font-family:Tajawal,"Segoe UI",Tahoma,system-ui,sans-serif;line-height:1.75}}
@@ -78,5 +78,5 @@ table{{width:100%;border-collapse:collapse}} th,td{{text-align:start;padding:9px
 .res{{margin-top:12px;padding:10px 14px;border-radius:10px;font-weight:bold}} .res:empty{{display:none}}
 .muted{{color:#5E5368}} .small{{font-size:12px}} code{{word-break:break-all;font-size:11px}}
 </style></head><body>
-<header><img src="/app/icon-192.png" alt=""><b>Tadqeeq</b><span class="sw">{switch}</span></header>
+<header><img src="/app/icon-192.png" alt=""><b>Global-Proof</b><span class="sw">{switch}</span></header>
 <main><h1>{t["title"]}</h1>{status_html}{body}</main></body></html>"""
