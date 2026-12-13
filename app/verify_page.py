@@ -48,14 +48,8 @@ def verify_html(reference: str, r: dict | None, lang: str, public_url: str) -> s
         rows = [(t["ref"], f'<b dir="ltr">{escape(r["reference"])}</b>'), (t["doc"], f'<span dir="ltr">{escape(r["file_name"])}</span>'),
                 (t["pages"], r["pages"]), (t["words"], r["words"]), (t["reviewer"], escape(r["reviewer_name"] or "—")),
                 (t["date"], f'<span dir="ltr">{escape(r["report_date"])}</span>'),
-                (t["score"], f'{r["score"]} — {t["passed"] if r["passed"] else t["failed"]}'),
                 (t["issued"], f'<span dir="ltr">{escape(r["created_at"][:10])}</span>')]
-        sc = r.get("scoring")
-        if sc:
-            fmt = lambda x: f"{x:g}" if isinstance(x, (int, float)) else escape(str(x))  # noqa: E731
-            w = {k: fmt(v) for k, v in sc["weights"].items()}
-            rows.insert(7, (t["method"], f'{t["weights"].format(**w)}<br><span class="muted small">'
-                                         f'{t["formula"].format(per=fmt(sc["per"]), **{"pass": fmt(sc["passScore"])})}</span>'))
+        # the quality score is a suggested indicator for the reviewer only: not shown publicly
         body = "<table>" + "".join(f"<tr><th>{k}</th><td>{v}</td></tr>" for k, v in rows) + "</table>"
         body += f"""<div class="box"><h2>{t["check"]}</h2>
 <label class="btn">{t["choose"]}<input type="file" accept="application/pdf,.pdf" id="f" hidden></label>

@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 
 from . import mailer
 from .config import settings
-from .db import Device, EmailToken, Report, Setting, Ticket, User, get_db, init_db, now
+from .db import Device, EmailToken, Report, ScoringChange, Setting, Ticket, User, get_db, init_db, now
 from .security import (RateLimit, access_token, admin_user, check_password, current_user, hash_password, new_token,
                        optional_user, sha256)
 from .style import router as style_router
@@ -162,6 +162,11 @@ class SupportIn(BaseModel):
 class UserAdminIn(BaseModel):
     disabled: bool | None = None
     role: str | None = None
+    restore: bool = False   # bring back an account the user deleted
+
+
+class DeleteAccountIn(BaseModel):
+    password: str
 
 
 class TicketAdminIn(BaseModel):
@@ -242,7 +247,18 @@ def health() -> dict:
 @app.post("/auth/register", status_code=201, dependencies=[Depends(mail_limit)])
 def register(body: RegisterIn, db: DB) -> dict:
     email = body.email.lower()
-    if db.scalar(select(User).where(User.email == email)):
+    existing = db.scalar(select(User).where(User.email == email))
+    if existing and existing.deleted_at:
+        # the account was deleted by its owner: registering again re-opens it (reports kept), after e-mail confirmation
+        existing.deleted_at = None
+        existing.email_verified = False
+        existing.password_hash = hash_password(body.password)
+        existing.name = body.name.strip()
+        existing.language = body.language if body.language in LANGS else existing.language
+        db.commit()
+        send_verify(db, existing)
+        return {"ok": True}
+    if existing:
         raise HTTPException(status.HTTP_409_CONFLICT, "email_taken")
     role = "admin" if settings.admin_email and email == settings.admin_email else "user"
     user = User(email=email, name=body.name.strip(), password_hash=hash_password(body.password), role=role,
@@ -272,7 +288,7 @@ def resend_verification(body: EmailIn, db: DB) -> dict:
 @app.post("/auth/login", dependencies=[Depends(login_limit)])
 def login(body: LoginIn, db: DB) -> dict:
     user = db.scalar(select(User).where(User.email == body.email.lower()))
-    if not user or not check_password(user.password_hash, body.password):
+    if not user or user.deleted_at or not check_password(user.password_hash, body.password):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "wrong_email_or_password")
     if user.disabled:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "account_disabled")
@@ -299,7 +315,7 @@ def refresh(body: RefreshIn, db: DB) -> dict:
     if not dev or dev.revoked or aware(dev.expires_at) < now():
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "session_ended")
     user = db.get(User, dev.user_id)
-    if not user or user.disabled:
+    if not user or user.disabled or user.deleted_at:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "session_ended")
     return session_pair(db, user, dev)  # rotates the refresh token
 
@@ -316,7 +332,7 @@ def logout(user: ME, db: DB, authorization: str | None = Header(default=None)) -
 @app.post("/auth/forgot", dependencies=[Depends(mail_limit)])
 def forgot(body: EmailIn, db: DB) -> dict:
     user = db.scalar(select(User).where(User.email == body.email.lower()))
-    if user and not user.disabled:
+    if user and not user.disabled and not user.deleted_at:
         tok = email_token(db, user, "reset", 1)
         mailer.send_template("reset", user.email, user.language, user.name, f"{settings.public_url}/app/#/reset-password?token={tok}")
     return {"ok": True}  # same answer whether or not the account exists
@@ -349,11 +365,14 @@ def update_me(body: ProfileIn, user: ME, db: DB) -> dict:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "bad_signature")
         user.signature = body.signature or None
     if body.scoring_reset:
+        if user.scoring is not None:
+            db.add(ScoringChange(user_id=user.id, actor_id=user.id, action="reset", value=None))
         user.scoring = None
     elif body.scoring is not None:
         if not platform_scoring(db)["allow_user"]:
             raise HTTPException(status.HTTP_403_FORBIDDEN, "scoring_locked")
         user.scoring = body.scoring.model_dump()
+        db.add(ScoringChange(user_id=user.id, actor_id=user.id, action="set", value=user.scoring))
     db.commit()
     return user_out(user)
 
@@ -482,7 +501,9 @@ def public_report(db: Session, reference: str) -> dict | None:
     if not r:
         return None
     out = report_out(r)
-    out.pop("verify_url", None)
+    # the quality score is a suggested indicator for the reviewer only: never public
+    for k in ("verify_url", "score", "passed", "scoring", "counts", "shown"):
+        out.pop(k, None)
     return out
 
 
@@ -526,7 +547,8 @@ def my_tickets(user: ME, db: DB) -> list[dict]:
 def admin_stats(_: ADMIN, db: DB) -> dict:
     since = now() - timedelta(days=30)
     return {
-        "users": db.scalar(select(func.count(User.id))),
+        "users": db.scalar(select(func.count(User.id)).where(User.deleted_at.is_(None))),
+        "deleted_users": db.scalar(select(func.count(User.id)).where(User.deleted_at.is_not(None))),
         "verified_users": db.scalar(select(func.count(User.id)).where(User.email_verified.is_(True))),
         "reports": db.scalar(select(func.count(Report.id))),
         "reports_30d": db.scalar(select(func.count(Report.id)).where(Report.created_at >= since)),
@@ -544,6 +566,7 @@ def admin_users(_: ADMIN, db: DB, q: str = "", limit: int = Query(100, le=500)) 
     for u in db.scalars(stmt.order_by(User.created_at.desc()).limit(limit)).all():
         d = user_out(u)
         d["disabled"] = u.disabled
+        d["deleted_at"] = u.deleted_at.isoformat() if u.deleted_at else None
         d["reports"] = db.scalar(select(func.count(Report.id)).where(Report.user_id == u.id))
         d["devices"] = db.scalar(select(func.count(Device.id)).where(Device.user_id == u.id, Device.revoked.is_(False)))
         out.append(d)
@@ -564,6 +587,8 @@ def admin_update_user(user_id: int, body: UserAdminIn, admin: ADMIN, db: DB) -> 
                 d.revoked = True
     if body.role in ("user", "admin"):
         u.role = body.role
+    if body.restore:
+        u.deleted_at = None
     db.commit()
     return user_out(u)
 
@@ -640,6 +665,7 @@ def set_scoring(body: ScoringAdminIn, _: ADMIN, db: DB) -> dict:
     row.value = body.model_dump()
     row.updated_at = now()
     db.add(row)
+    db.add(ScoringChange(user_id=None, actor_id=_.id, action="set", value=row.value))
     db.commit()
     return platform_scoring(db)
 
@@ -650,5 +676,50 @@ def reset_scoring(_: ADMIN, db: DB) -> dict:
     row = db.get(Setting, "scoring")
     if row:
         db.delete(row)
-        db.commit()
+    db.add(ScoringChange(user_id=None, actor_id=_.id, action="reset", value=None))
+    db.commit()
     return platform_scoring(db)
+
+
+
+def _history(rows: list[ScoringChange], db: Session) -> list[dict]:
+    names = {}
+    out = []
+    for c in rows:
+        if c.actor_id and c.actor_id not in names:
+            a = db.get(User, c.actor_id)
+            names[c.actor_id] = (a.name or a.email) if a else ""
+        out.append({"id": c.id, "action": c.action, "value": c.value, "created_at": c.created_at.isoformat(),
+                    "by": names.get(c.actor_id, "")})
+    return out
+
+
+@app.get("/me/scoring/history")
+def my_scoring_history(user: ME, db: DB) -> list[dict]:
+    """The reviewer's own changes to the score settings, newest first."""
+    rows = db.scalars(select(ScoringChange).where(ScoringChange.user_id == user.id)
+                      .order_by(ScoringChange.created_at.desc(), ScoringChange.id.desc()).limit(100)).all()
+    return _history(list(rows), db)
+
+
+@app.get("/admin/settings/scoring/history")
+def platform_scoring_history(_: ADMIN, db: DB) -> list[dict]:
+    """Changes to the platform default, newest first."""
+    rows = db.scalars(select(ScoringChange).where(ScoringChange.user_id.is_(None))
+                      .order_by(ScoringChange.created_at.desc(), ScoringChange.id.desc()).limit(100)).all()
+    return _history(list(rows), db)
+
+
+# ------------------------------------------------------------------ account deletion
+@app.delete("/me")
+def delete_account(body: DeleteAccountIn, user: ME, db: DB) -> dict:
+    """The owner closes the account: sign-in stops on every device. Nothing is erased on the server
+    (registered reports stay verifiable); the administration can restore the account, and registering
+    again with the same e-mail re-opens it."""
+    if not check_password(user.password_hash, body.password):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "wrong_password")
+    user.deleted_at = now()
+    for d in user.devices:
+        d.revoked = True
+    db.commit()
+    return {"ok": True}

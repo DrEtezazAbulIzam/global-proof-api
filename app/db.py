@@ -30,6 +30,8 @@ class User(Base):
     # reviewer's own quality-score settings (weights, per, pass score); None = platform default
     scoring: Mapped[dict | None] = mapped_column(JSON, nullable=True, default=None)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    # set when the user deletes the account: sign-in stops, but nothing is erased
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, default=None)
     devices: Mapped[list["Device"]] = relationship(back_populates="user", cascade="all, delete-orphan")
 
 
@@ -108,6 +110,17 @@ class Setting(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
+class ScoringChange(Base):
+    """History of quality-score settings: the platform default (user_id None) and each user's own."""
+    __tablename__ = "scoring_changes"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=True, index=True)
+    actor_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    action: Mapped[str] = mapped_column(String(16))   # set | reset
+    value: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
 class StyleJob(Base):
     """A level 3/4 (stylistic / structural) check running on the server's own model.
     The text is kept only until the job finishes, then deleted; results are deleted once read."""
@@ -131,7 +144,8 @@ SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
 
 
 # columns added after the first release: (table, column, SQL type)
-ADDED_COLUMNS = [("users", "signature", "TEXT"), ("users", "scoring", "JSON"), ("reports", "scoring", "JSON")]
+ADDED_COLUMNS = [("users", "signature", "TEXT"), ("users", "scoring", "JSON"), ("reports", "scoring", "JSON"),
+                 ("users", "deleted_at", "TIMESTAMP WITH TIME ZONE")]
 
 
 def init_db() -> None:

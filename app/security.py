@@ -59,7 +59,7 @@ def current_user(cred: HTTPAuthorizationCredentials | None = Depends(_bearer), d
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "invalid_token")
     user = db.get(User, int(data["sub"]))
     device = db.get(Device, int(data.get("dev", 0)))
-    if not user or user.disabled or not device or device.revoked or device.user_id != user.id:
+    if not user or user.disabled or user.deleted_at or not device or device.revoked or device.user_id != user.id:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "session_ended")
     return user
 

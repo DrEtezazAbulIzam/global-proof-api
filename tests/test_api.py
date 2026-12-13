@@ -121,9 +121,9 @@ def test_reports_history_and_public_verification(c):
     assert c.get("/reports?q=book", headers=auth(tok)).json()["total"] == 1
     assert c.get("/reports?q=zzz", headers=auth(tok)).json()["total"] == 0
     pub = c.get("/reports/verify/TQ-20261213-ABCDEF12").json()
-    assert pub["score"] == 91.5 and "user_id" not in pub
+    assert "score" not in pub and "passed" not in pub and "user_id" not in pub   # score: reviewer only
     page = c.get("/verify/TQ-20261213-ABCDEF12?lang=en")
-    assert page.status_code == 200 and "Valid, registered report" in page.text and "book.pdf" in page.text
+    assert page.status_code == 200 and "Valid, registered report" in page.text and "book.pdf" in page.text and "Quality score" not in page.text
     assert "تقرير صالح" in c.get("/verify/TQ-20261213-ABCDEF12?lang=ar").text
     assert c.get("/verify/TQ-20990101-00000000").status_code == 404
     assert c.delete("/reports/TQ-20261213-ABCDEF12", headers=auth(tok)).status_code == 200
@@ -215,7 +215,7 @@ def test_scoring_settings(c):
     ref = "TQ-20261213-0000DDDD"
     r = c.post("/reports", json={**REPORT, "reference": ref, "scoring": mine}, headers=auth(user)).json()
     assert r["scoring"]["weights"]["critical"] == 25
-    assert c.get(f"/reports/verify/{ref}").json()["scoring"]["per"] == 1000
+    assert "scoring" not in c.get(f"/reports/verify/{ref}").json() and "score" not in c.get(f"/reports/verify/{ref}").json()
     admin = c.post("/auth/login", json={"email": "admin@example.com", "password": "correct horse 1",
                                          "device_name": "Chrome", "platform": "web"}).json()
     assert c.put("/admin/settings/scoring", json={**mine, "allow_user": False}, headers=auth(user)).status_code == 403
@@ -224,3 +224,48 @@ def test_scoring_settings(c):
     assert c.patch("/me", json={"scoring": mine}, headers=auth(user)).status_code == 403
     assert c.patch("/me", json={"scoring_reset": True}, headers=auth(user)).json()["scoring"] is None
     assert c.delete("/admin/settings/scoring", headers=auth(admin)).json()["per"] == 100
+
+
+def test_scoring_history(c):
+    user = signup(c, "hist@example.com")
+    mine = {"weights": {"critical": 12, "major": 5, "minor": 1, "neutral": 0}, "per": 100, "passScore": 90}
+    c.patch("/me", json={"scoring": mine}, headers=auth(user))
+    c.patch("/me", json={"scoring": {**mine, "passScore": 85}}, headers=auth(user))
+    c.patch("/me", json={"scoring_reset": True}, headers=auth(user))
+    h = c.get("/me/scoring/history", headers=auth(user)).json()
+    assert [x["action"] for x in h] == ["reset", "set", "set"] and h[1]["value"]["passScore"] == 85
+    admin = c.post("/auth/login", json={"email": "admin@example.com", "password": "correct horse 1",
+                                         "device_name": "Chrome", "platform": "web"}).json()
+    c.put("/admin/settings/scoring", json={**mine, "allow_user": True}, headers=auth(admin))
+    c.delete("/admin/settings/scoring", headers=auth(admin))
+    ph = c.get("/admin/settings/scoring/history", headers=auth(admin)).json()
+    assert ph[0]["action"] == "reset" and ph[1]["value"]["weights"]["critical"] == 12 and ph[0]["by"]
+    assert c.get("/admin/settings/scoring/history", headers=auth(user)).status_code == 403
+
+
+def test_delete_account_keeps_data(c):
+    user = signup(c, "leaver@example.com")
+    ref = "TQ-20261213-0000EEEE"
+    assert c.post("/reports", json={**REPORT, "reference": ref}, headers=auth(user)).status_code == 201
+    assert c.request("DELETE", "/me", json={"password": "wrong one"}, headers=auth(user)).status_code == 400
+    assert c.request("DELETE", "/me", json={"password": "correct horse 1"}, headers=auth(user)).json()["ok"]
+    assert c.get("/me", headers=auth(user)).status_code == 401
+    r = c.post("/auth/login", json={"email": "leaver@example.com", "password": "correct horse 1", "device_name": "x", "platform": "web"})
+    assert r.status_code == 401
+    assert c.get(f"/reports/verify/{ref}").json()["reference"] == ref          # report still verifiable
+    admin = c.post("/auth/login", json={"email": "admin@example.com", "password": "correct horse 1",
+                                         "device_name": "Chrome", "platform": "web"}).json()
+    row = c.get("/admin/users?q=leaver", headers=auth(admin)).json()[0]
+    assert row["deleted_at"] and row["reports"] == 1                         # nothing lost on our side
+    assert c.get("/admin/stats", headers=auth(admin)).json()["deleted_users"] >= 1
+    # registering again re-opens the same account, with its reports
+    assert c.post("/auth/register", json={"email": "leaver@example.com", "password": "new password 2", "name": "Back",
+                                          "language": "en"}).status_code == 201
+    assert c.post("/auth/verify-email", json={"token": token_from("verify", "leaver@example.com")}).status_code == 200
+    back = c.post("/auth/login", json={"email": "leaver@example.com", "password": "new password 2", "device_name": "x", "platform": "web"}).json()
+    assert c.get("/reports", headers=auth(back)).json()["total"] == 1
+    # admin restore
+    c.request("DELETE", "/me", json={"password": "new password 2"}, headers=auth(back))
+    uid = c.get("/admin/users?q=leaver", headers=auth(admin)).json()[0]["id"]
+    c.patch(f"/admin/users/{uid}", json={"restore": True}, headers=auth(admin))
+    assert c.get("/admin/users?q=leaver", headers=auth(admin)).json()[0]["deleted_at"] is None
