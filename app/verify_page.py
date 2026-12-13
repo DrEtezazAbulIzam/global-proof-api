@@ -60,12 +60,12 @@ document.getElementById('f').addEventListener('change', async (e) => {{
   el.textContent = hex === expected ? {("✓ " + t["same"])!r} : {("✕ " + t["diff"])!r};
 }});
 </script>"""
-    return f"""<!doctype html><html lang="{lang}" dir="{d}"><head><meta charset="utf-8">
+    return f"""<!doctype html><html lang="{lang}" dir="{d}"><head><meta charset="utf-8"><link rel="stylesheet" href="/app/fonts/fonts.css">
 <meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
 <title>{t["title"]} · Tadqeeq</title>
 <link rel="icon" href="/app/icon-32.png">
 <style>
-body{{margin:0;background:#F3EDF8;color:#14112B;font-family:"Segoe UI",Tahoma,system-ui,sans-serif}}
+body{{margin:0;background:#F3EDF8;color:#14112B;font-family:Tajawal,"Segoe UI",Tahoma,system-ui,sans-serif;line-height:1.75}}
 header{{background:#311B42;color:#fff;padding:14px 20px;display:flex;align-items:center;gap:10px}}
 header img{{width:34px;height:34px;border-radius:8px}} header b{{font-size:19px}} header .sw{{margin-inline-start:auto;font-size:14px}}
 header a{{color:#E8DBF5;text-decoration:none}} header a.on{{color:#E4F23A;font-weight:bold}}
