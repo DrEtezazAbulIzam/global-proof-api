@@ -8,7 +8,7 @@ def _env(name: str, default: str = "") -> str:
 
 
 class Settings:
-    database_url = _env("DATABASE_URL", "sqlite:///./tadqeeq.db")
+    database_url = _env("DATABASE_URL", "sqlite:///./globalproof.db")
     # signing key for access tokens; MUST be set in production
     secret_key = _env("SECRET_KEY") or secrets.token_urlsafe(48)
     access_minutes = int(_env("ACCESS_MINUTES", "15"))

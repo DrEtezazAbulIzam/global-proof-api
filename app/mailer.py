@@ -7,7 +7,7 @@ from html import escape
 
 from .config import settings
 
-log = logging.getLogger("tadqeeq.mail")
+log = logging.getLogger("globalproof.mail")
 
 T = {
     "verify": {

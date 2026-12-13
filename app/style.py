@@ -21,7 +21,7 @@ from .config import settings
 from .db import SessionLocal, StyleJob, User, get_db, now
 from .security import current_user
 
-log = logging.getLogger("tadqeeq.style")
+log = logging.getLogger("globalproof.style")
 router = APIRouter(prefix="/style", tags=["levels 3-4"])
 DB = Annotated[Session, Depends(get_db)]
 ME = Annotated[User, Depends(current_user)]
