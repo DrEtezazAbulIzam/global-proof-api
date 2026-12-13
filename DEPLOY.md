@@ -54,13 +54,29 @@ curl http://127.0.0.1:8000/health     # -> {"ok":true}
   `tadqeeq-models`; this happens once and can take a while. Follow it with `docker compose logs -f model-init`.
   Until it finishes, levels 1-2 work normally and the app shows levels 3-4 as unavailable.
 
-### Levels 3-4 (AI analysis) — nothing to configure
+### Where the models are (nothing to copy by hand)
+| model | used for | where | how it gets there |
+|---|---|---|---|
+| Qwen2.5-7B-Instruct (Q4_K_M, ~4.7 GB, Apache-2.0) | advanced analysis: contextual grammar (level 2), levels 3-4 | Docker volume `tadqeeq-models` → on the server: `/var/lib/docker/volumes/tadqeeq-models/_data/model.gguf` | downloaded automatically by `model-init` on the first `docker compose up` |
+| GECToR + tokenizer (~130 MB) | levels 1-2 on the user's device | inside the global-proof-web image: `/usr/share/nginx/html/models/v1/` (served at `/models/v1/`) | built from `models/tadqeeq-models-v1.tar.gz` in global-proof-web |
+
+If the server cannot download from huggingface.co, download the file elsewhere and copy it in:
+```bash
+docker volume create tadqeeq-models
+sudo cp Qwen2.5-7B-Instruct-Q4_K_M.gguf /var/lib/docker/volumes/tadqeeq-models/_data/model.gguf
+docker compose up -d          # model-init sees the file and skips the download
+```
+The file name must be exactly `model.gguf`. Check: `docker compose logs model-init` → "model already present" or "done".
+
+### Advanced analysis (AI) — nothing to configure
 | container | role |
 |---|---|
 | `tadqeeq-llm` | the model (Qwen2.5-7B-Instruct, Apache-2.0) served by llama.cpp, reachable only inside Docker |
 | `tadqeeq-worker` | takes one job at a time from the queue, so the server is never overloaded |
 
 - Only the text of a document is sent (never the PDF), and it is deleted as soon as the job ends.
+- With the advanced analysis the model also checks grammar that needs the meaning of the text (tense, prepositions,
+  singular/plural by sense); these appear with level 2.
 - Memory: about 6 GB while working. CPU: `LLM_THREADS` in `.env` (default 6 of the 8 cores).
 - Speed on the KVM 8: roughly 5–10 seconds per paragraph; a 25-page document takes several minutes,
   shown to the user as progress. Jobs are processed one after another.

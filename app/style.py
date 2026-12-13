@@ -1,4 +1,4 @@
-"""Levels 3-4 jobs: the app sends the document's paragraphs (text only, never the PDF),
+"""Advanced analysis jobs (contextual grammar for level 2, levels 3-4): the app sends the document's paragraphs (text only, never the PDF),
 the worker runs the server's own model, the app polls for progress and reads the results.
 The text is deleted as soon as the job finishes; the job itself is deleted once read (or after a day)."""
 from __future__ import annotations
@@ -60,7 +60,9 @@ def health() -> dict:
 def create_job(body: JobIn, user: ME, db: DB) -> dict:
     if not body.consent:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "consent_required")
-    levels = sorted({lv for lv in body.levels if lv in (3, 4)})
+    levels = sorted({lv for lv in body.levels if lv in (2, 3, 4)})
+    if not any(lv in (3, 4) for lv in levels):
+        levels = []  # the contextual grammar check comes only with the advanced analysis
     paras = [p.model_dump() for p in body.paragraphs if p.text.strip()]
     if not levels or not paras:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "nothing_to_check")
@@ -70,7 +72,8 @@ def create_job(body: JobIn, user: ME, db: DB) -> dict:
         StyleJob.user_id == user.id, StyleJob.status.in_(("queued", "running"))))
     if active >= settings.style_jobs_per_user:
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "busy")
-    total = (len([p for p in paras if len(p["text"].split()) >= 8]) if 3 in levels else 0) + (1 if 4 in levels else 0)
+    total = (len([p for p in paras if len(p["text"].split()) >= 5]) if 2 in levels else 0) \
+        + (len([p for p in paras if len(p["text"].split()) >= 8]) if 3 in levels else 0) + (1 if 4 in levels else 0)
     j = StyleJob(id=secrets.token_hex(16), user_id=user.id, levels=levels, lang=body.lang[:4], dialect=body.dialect[:4],
                  payload=paras, total=max(1, total))
     db.add(j)
@@ -125,19 +128,34 @@ def process(job_id: str) -> None:
         paras, levels, lang, dialect = j.payload, j.levels, j.lang, j.dialect
     results: list[dict] = []
     done = 0
+
+    def step() -> bool:
+        nonlocal done
+        done += 1
+        with SessionLocal() as db:
+            j = db.get(StyleJob, job_id)
+            if not j:  # cancelled by the user
+                return False
+            j.progress, j.updated_at = done, now()
+            db.commit()
+        return True
+
     try:
+        if 2 in levels:
+            prev = ""
+            for p in paras:
+                if len(p["text"].split()) >= 5:
+                    results += llm.check_grammar(p["id"], p["text"], dialect, prev)
+                    if not step():
+                        return
+                prev = p["text"]
         if 3 in levels:
             for p in paras:
                 if len(p["text"].split()) < 8:
                     continue
                 results += llm.check_style(p["id"], p["text"], lang, dialect)
-                done += 1
-                with SessionLocal() as db:
-                    j = db.get(StyleJob, job_id)
-                    if not j:  # cancelled by the user
-                        return
-                    j.progress, j.updated_at = done, now()
-                    db.commit()
+                if not step():
+                    return
         if 4 in levels:
             results += llm.check_structure(paras, lang)
             done += 1

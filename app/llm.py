@@ -1,4 +1,4 @@
-"""Levels 3 (stylistic editing) and 4 (structural editing) with the server's own model.
+"""Contextual grammar (level 2), levels 3 (stylistic editing) and 4 (structural editing) with the server's own model.
 
 The model runs locally (llama.cpp server, OpenAI-compatible API); no text leaves the server.
 The model is asked for JSON that follows a schema, and every answer is checked: a stylistic
@@ -18,6 +18,23 @@ DIALECT_NAME = {"us": "American", "uk": "British", "ca": "Canadian", "au": "Aust
 
 STYLE_KINDS = ["wordy", "unclear", "passive", "register", "repetition", "flow"]
 STRUCTURE_KINDS = ["order", "transition", "paragraph_length", "heading", "redundant", "missing"]
+
+# errors that need the meaning of the text: what the on-device checker cannot see
+GRAMMAR_KINDS = ["tense", "agreement", "number", "prepositions", "articles", "pronouns", "punctuation", "word-choice"]
+
+GRAMMAR_SCHEMA = {
+    "type": "object",
+    "properties": {"errors": {"type": "array", "maxItems": 6, "items": {
+        "type": "object",
+        "properties": {
+            "original": {"type": "string"},
+            "correction": {"type": "string"},
+            "kind": {"type": "string", "enum": GRAMMAR_KINDS},
+        },
+        "required": ["original", "correction", "kind"],
+    }}},
+    "required": ["errors"],
+}
 
 STYLE_SCHEMA = {
     "type": "object",
@@ -47,6 +64,24 @@ STRUCTURE_SCHEMA = {
     }}},
     "required": ["issues"],
 }
+
+
+def grammar_prompt(paragraph: str, dialect: str, context: str = "") -> list[dict]:
+    ctx = f"Context (the paragraph before; do not check it): {context[-600:]}\n\n" if context else ""
+    return [
+        {"role": "system", "content": (
+            "You are a meticulous English proofreader. "
+            f"The text is in {DIALECT_NAME.get(dialect, 'American')} English. "
+            "Find only clear grammatical errors that need the meaning of the text to see: a verb tense that does not fit "
+            "the time of the events (e.g. a past narrative), subject-verb agreement, a noun that should be singular or plural, "
+            "a wrong preposition, a wrong or missing article, a wrong pronoun, a wrong word, or a question that ends with a full stop. "
+            "Do NOT report spelling, capital letters, spacing, style or wording preferences. Do not rewrite sentences. "
+            "If there is no clear error, return an empty list. "
+            "'original' must be copied EXACTLY from the paragraph: the smallest phrase (one to four words) that contains the error. "
+            "'correction' is the corrected version of exactly that phrase. Answer with JSON only."
+        )},
+        {"role": "user", "content": ctx + "Paragraph to check:\n" + paragraph},
+    ]
 
 
 def style_prompt(paragraph: str, lang: str, dialect: str) -> list[dict]:
@@ -130,6 +165,40 @@ def is_stylistic(original: str, rewrite: str) -> bool:
             difflib.SequenceMatcher(None, " ".join(wa), " ".join(wb)).ratio() > 0.85:
         return False  # a single word corrected, e.g. "have" -> "has"
     return True
+
+
+def is_grammatical(original: str, correction: str) -> bool:
+    """Keep only small, real corrections: a few words changed, not a rewrite, not a change of capital letters only."""
+    a, b = original.strip(), correction.strip()
+    if not a or not b or a == b:
+        return False
+    wa, wb = _words(a), _words(b)
+    if wa == wb and re.sub(r"[\w\s]", "", a) == re.sub(r"[\w\s]", "", b):
+        return False  # only capital letters or spaces differ
+    if len(wa) > 6 or len(wb) > len(wa) + 3:
+        return False  # a rewrite, not a correction
+    return difflib.SequenceMatcher(None, a.lower(), b.lower()).ratio() >= 0.45
+
+
+def check_grammar(pid: int, paragraph: str, dialect: str, context: str = "") -> list[dict]:
+    """Contextual grammar errors (shown with level 2), with offsets inside the paragraph."""
+    if len(paragraph.split()) < 5:
+        return []
+    ans = chat(grammar_prompt(paragraph, dialect, context), GRAMMAR_SCHEMA, max_tokens=400)
+    out, seen = [], set()
+    for it in (ans.get("errors") or [])[:6]:
+        orig, fix = str(it.get("original", "")), str(it.get("correction", "")).strip()
+        i = _find(paragraph, orig)
+        if i < 0:
+            continue
+        orig = paragraph[i:i + len(orig.strip().strip('"“”'))]
+        if not is_grammatical(orig, fix) or any(i < e and s < i + len(orig) for s, e in seen):
+            continue
+        seen.add((i, i + len(orig)))
+        kind = it.get("kind") if it.get("kind") in GRAMMAR_KINDS else "word-choice"
+        out.append({"paragraph": pid, "start": i, "end": i + len(orig), "level": 2, "kind": kind,
+                    "problem": orig, "suggestion": fix, "note": ""})
+    return out
 
 
 def check_style(pid: int, paragraph: str, lang: str, dialect: str) -> list[dict]:

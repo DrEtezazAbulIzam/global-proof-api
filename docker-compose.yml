@@ -82,6 +82,11 @@ services:
       timeout: 3s
       retries: 20
 
+# fixed names, so the files are always in the same place on the server:
+#   /var/lib/docker/volumes/tadqeeq-db/_data          database
+#   /var/lib/docker/volumes/tadqeeq-models/_data      AI model (model.gguf)
 volumes:
   tadqeeq-db:
+    name: tadqeeq-db
   tadqeeq-models:
+    name: tadqeeq-models

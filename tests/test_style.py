@@ -76,3 +76,43 @@ def test_filter_keeps_only_real_rewording():
     assert not llm.is_stylistic("Assessment are an essential part.",
                                 "Assessment are an essential part. A trainee should not advance merely because hours have elapsed.")
     assert not llm.is_stylistic("Same text.", "same text")
+
+
+GPARA = "Last year our clinic introduced a new form. After six months, the number of incomplete referrals falls by half."
+
+
+def fake_grammar(messages, schema, max_tokens=700):
+    if "proofreader" in messages[0]["content"]:
+        return {"errors": [
+            {"original": "falls", "correction": "fell", "kind": "tense"},
+            {"original": "Last year", "correction": "last year", "kind": "word-choice"},       # capitals only: dropped
+            {"original": "not in the text", "correction": "x", "kind": "tense"},               # invented: dropped
+            {"original": "our clinic introduced a new form", "correction": "a completely different sentence was written here by the model",
+             "kind": "word-choice"},                                                           # a rewrite: dropped
+        ]}
+    return fake_chat(messages, schema, max_tokens)
+
+
+def test_contextual_grammar_with_advanced_analysis(c, monkeypatch):
+    monkeypatch.setattr(llm, "chat", fake_grammar)
+    tok = signup(c, "grammar@example.com")
+    body = {"paragraphs": [{"id": 0, "text": GPARA}], "levels": [2, 3], "lang": "ar", "dialect": "us", "consent": True}
+    j = c.post("/style/jobs", json=body, headers=auth(tok)).json()
+    assert j["levels"] == [2, 3] and j["total"] == 2
+    # level 2 alone never goes to the server: the document stays on the device
+    assert c.post("/style/jobs", json={**body, "levels": [2]}, headers=auth(tok)).status_code == 400
+    from app.db import SessionLocal
+    with SessionLocal() as db:
+        while (x := style._claim(db)) and x.id != j["id"]:
+            style.process(x.id)
+    style.process(j["id"])
+    r = c.get(f"/style/jobs/{j['id']}", headers=auth(tok)).json()
+    g = [x for x in r["results"] if x["level"] == 2]
+    assert len(g) == 1 and GPARA[g[0]["start"]:g[0]["end"]] == "falls" and g[0]["suggestion"] == "fell" and g[0]["kind"] == "tense"
+
+
+def test_is_grammatical():
+    assert llm.is_grammatical("falls", "fell")
+    assert llm.is_grammatical("feedback of", "feedback from")
+    assert not llm.is_grammatical("Last year", "last year")
+    assert not llm.is_grammatical("a b", "one two three four five six seven")
