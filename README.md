@@ -1,7 +1,7 @@
-# ProofLE — Server
+# Tadqeeq — Server
 
-Backend for ProofLE, deployed on the Hostinger KVM 8 server at
-`https://proofle.elcdt.com/api`.
+Backend for Tadqeeq, deployed on the Hostinger KVM 8 server at
+`https://tadqeeq.elcdt.com/api`.
 
 ## Planned layout
 ```
