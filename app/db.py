@@ -25,6 +25,8 @@ class User(Base):
     email_verified: Mapped[bool] = mapped_column(Boolean, default=False)
     language: Mapped[str] = mapped_column(String(4), default="ar")
     disabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    # reviewer's e-signature as a small PNG/JPEG data URL, set once in the account
+    signature: Mapped[str | None] = mapped_column(Text, nullable=True, default=None)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     devices: Mapped[list["Device"]] = relationship(back_populates="user", cascade="all, delete-orphan")
 

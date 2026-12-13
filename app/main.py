@@ -80,9 +80,14 @@ class ResetIn(BaseModel):
     password: str = Field(min_length=8, max_length=128)
 
 
+SIGNATURE_RE = re.compile(r"^data:image/(png|jpeg);base64,[A-Za-z0-9+/=]+$")
+
+
 class ProfileIn(BaseModel):
     name: str | None = Field(default=None, max_length=120)
     language: str | None = None
+    # "" removes the signature; otherwise a PNG/JPEG data URL up to ~300 KB
+    signature: str | None = Field(default=None, max_length=400_000)
 
 
 class PasswordIn(BaseModel):
@@ -124,7 +129,8 @@ class TicketAdminIn(BaseModel):
 
 def user_out(u: User) -> dict:
     return {"id": u.id, "email": u.email, "name": u.name, "role": u.role, "language": u.language,
-            "email_verified": u.email_verified, "created_at": u.created_at.isoformat()}
+            "email_verified": u.email_verified, "created_at": u.created_at.isoformat(),
+            "signature": u.signature}
 
 
 def device_out(d: Device, current: int | None = None) -> dict:
@@ -296,6 +302,10 @@ def update_me(body: ProfileIn, user: ME, db: DB) -> dict:
         user.name = body.name.strip()
     if body.language in LANGS:
         user.language = body.language
+    if body.signature is not None:
+        if body.signature and not SIGNATURE_RE.match(body.signature):
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "bad_signature")
+        user.signature = body.signature or None
     db.commit()
     return user_out(user)
 

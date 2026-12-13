@@ -95,6 +95,15 @@ def test_sign_out_other_devices(c):
     assert c.get("/me", headers=auth(other)).status_code == 200
     assert [d["name"] for d in c.get("/devices", headers=auth(other)).json()] == ["Phone"]
 
+
+def test_signature_saved_in_account(c):
+    tok = signup(c, "sig@example.com", name="Dr. S")
+    png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+    assert c.patch("/me", json={"signature": "javascript:alert(1)"}, headers=auth(tok)).status_code == 400
+    assert c.patch("/me", json={"signature": png}, headers=auth(tok)).json()["signature"] == png
+    assert c.get("/me", headers=auth(tok)).json()["signature"] == png
+    assert c.patch("/me", json={"signature": ""}, headers=auth(tok)).json()["signature"] is None
+
 REPORT = {"reference": "TQ-20261213-ABCDEF12", "file_name": "book.pdf", "file_sha256": "a" * 64, "pages": 25,
           "words": 8800, "dialect": "us", "reviewer_name": "Dr. R", "report_date": "2026-12-13", "score": 91.5,
           "passed": True, "counts": {"1": {"minor": 12}}, "shown": {"1": [5, 12]}}
