@@ -7,7 +7,7 @@ Each repo runs as **its own Docker container**:
 | repo | container | port (server only) | serves | status |
 |---|---|---|---|---|
 | `tadqeeq-app` | `tadqeeq-web` | `127.0.0.1:8081` | landing page, web app, model files | **ready** (see its DEPLOY.md) |
-| `tadqeeq-server` (this repo) | `tadqeeq-api` + `tadqeeq-db` (PostgreSQL) | `127.0.0.1:8000` | API: accounts, devices, history, support, admin; public `/verify/` page | **ready** |
+| `tadqeeq-server` (this repo) | `tadqeeq-api`, `tadqeeq-worker`, `tadqeeq-llm`, `tadqeeq-db` (PostgreSQL) | `127.0.0.1:8000` | API: accounts, devices, history, statistics, support, admin, levels 3-4; public `/verify/` page | **ready** |
 | `tadqeeq-lab` | — | — | never deployed (tests only) | — |
 
 The server's own Nginx receives `https://tadqeeq.elcdt.com` and forwards it
@@ -31,7 +31,7 @@ everything else → `127.0.0.1:8081`.)
 
 ## Step 3 — the app container
 Follow `DEPLOY.md` in the **tadqeeq-app** repo (clone + `docker compose up -d --build`).
-Then open https://tadqeeq.elcdt.com — a "coming soon" page in Arabic, English and Turkish.
+Then open https://tadqeeq.elcdt.com — the site in Arabic (`/`), English (`/en/`) and Turkish (`/tr/`); the app is at `/app/`.
 
 ## Step 4 — this repo (API + database)
 ```bash
@@ -45,6 +45,21 @@ curl http://127.0.0.1:8000/health     # -> {"ok":true}
 - The database lives in the Docker volume `tadqeeq-db` (kept across updates).
 - The account registered with `ADMIN_EMAIL` becomes the administrator.
 - API documentation: https://tadqeeq.elcdt.com/api/docs
+- The first start also **downloads the AI model for levels 3-4 (about 4.7 GB)** into the volume
+  `tadqeeq-models`; this happens once and can take a while. Follow it with `docker compose logs -f model-init`.
+  Until it finishes, levels 1-2 work normally and the app shows levels 3-4 as unavailable.
+
+### Levels 3-4 (AI analysis) — nothing to configure
+| container | role |
+|---|---|
+| `tadqeeq-llm` | the model (Qwen2.5-7B-Instruct, Apache-2.0) served by llama.cpp, reachable only inside Docker |
+| `tadqeeq-worker` | takes one job at a time from the queue, so the server is never overloaded |
+
+- Only the text of a document is sent (never the PDF), and it is deleted as soon as the job ends.
+- Memory: about 6 GB while working. CPU: `LLM_THREADS` in `.env` (default 6 of the 8 cores).
+- Speed on the KVM 8: roughly 5–10 seconds per paragraph; a 25-page document takes several minutes,
+  shown to the user as progress. Jobs are processed one after another.
+- Check: `curl http://127.0.0.1:8000/style/health` → `{"available":true}`.
 
 ## Step 5 — email (once)
 Confirmation and password-reset emails need a sending mailbox, e.g. `no-reply@elcdt.com`
@@ -59,6 +74,10 @@ Without SMTP settings the API still works, but emails are only written to the lo
 docker exec tadqeeq-db pg_dump -U tadqeeq tadqeeq | gzip > /root/backups/tadqeeq-$(date +%F).sql.gz
 ```
 (add to cron daily). The server never stores documents, only report data.
+
+## Mobile apps
+The Android APK is built on GitHub (tadqeeq-app → Actions → **Android app**); see `MOBILE.md` in tadqeeq-app.
+The API already accepts the apps' origins (`https://localhost`, `capacitor://localhost`) in `CORS_ORIGINS`.
 
 ## Updating any repo
 ```bash

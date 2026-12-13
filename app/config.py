@@ -29,7 +29,7 @@ class Settings:
     admin_email = _env("ADMIN_EMAIL").lower()
     # set RATE_LIMIT=0 only in tests
     rate_limit = _env("RATE_LIMIT", "1") != "0"
-    cors_origins = [o.strip() for o in _env("CORS_ORIGINS", "https://tadqeeq.elcdt.com,capacitor://localhost,http://localhost").split(",") if o.strip()]
+    cors_origins = [o.strip() for o in _env("CORS_ORIGINS", "https://tadqeeq.elcdt.com,https://localhost,capacitor://localhost,http://localhost").split(",") if o.strip()]
 
     # levels 3-4: the server's own model behind an OpenAI-compatible API (llama.cpp server)
     llm_url = _env("LLM_URL", "http://llm:8080/v1").rstrip("/")
