@@ -336,3 +336,16 @@ def test_account_reject(c):
     c.patch(f"/admin/users/{uid}", json={"approved": True}, headers=auth(admin))   # change of mind
     assert login().status_code == 200
     c.put("/admin/settings/accounts", json={"approval": False}, headers=auth(admin))
+
+
+def test_default_letterhead(c):
+    admin = c.post("/auth/login", json={"email": "admin@example.com", "password": "correct horse 1",
+                                         "device_name": "Chrome", "platform": "web"}).json()
+    assert c.get("/settings/letterhead").json() == {"letterhead": None}
+    lh = {"logo": "", "name": "Damascus University", "name2": "جامعة دمشق", "unit": ""}
+    assert c.put("/admin/settings/letterhead", json=lh, headers=auth(admin)).json()["letterhead"]["name2"] == "جامعة دمشق"
+    assert c.get("/settings/letterhead").json()["letterhead"]["logo"] == ""
+    assert c.put("/admin/settings/letterhead", json={**lh, "logo": "javascript:x"}, headers=auth(admin)).status_code == 400
+    user = signup(c, "lh@example.com")
+    assert c.put("/admin/settings/letterhead", json=lh, headers=auth(user)).status_code == 403
+    assert c.delete("/admin/settings/letterhead", headers=auth(admin)).json() == {"letterhead": None}

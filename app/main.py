@@ -770,6 +770,35 @@ def set_account_settings(body: AccountSettingsIn, _: ADMIN, db: DB) -> dict:
     return platform_accounts(db)
 
 
+@app.get("/settings/letterhead")
+def get_letterhead(db: DB) -> dict:
+    """Default letterhead for reports, set by the administration (null: the built-in one)."""
+    row = db.get(Setting, "letterhead")
+    return {"letterhead": row.value if row and row.value else None}
+
+
+@app.put("/admin/settings/letterhead")
+def set_letterhead(body: Letterhead, _: ADMIN, db: DB) -> dict:
+    # logo: a data URL, "" for no logo, or null for the built-in logo
+    if body.logo and not SIGNATURE_RE.match(body.logo):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "bad_signature")
+    row = db.get(Setting, "letterhead") or Setting(key="letterhead")
+    row.value = body.model_dump()
+    row.updated_at = now()
+    db.add(row)
+    db.commit()
+    return {"letterhead": row.value}
+
+
+@app.delete("/admin/settings/letterhead")
+def reset_letterhead(_: ADMIN, db: DB) -> dict:
+    row = db.get(Setting, "letterhead")
+    if row:
+        db.delete(row)
+        db.commit()
+    return {"letterhead": None}
+
+
 @app.get("/settings/report")
 def get_report_settings(db: DB) -> dict:
     """Platform report options: QR code by default, and whether reviewers may change it."""
