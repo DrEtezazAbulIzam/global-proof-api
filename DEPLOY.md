@@ -84,12 +84,23 @@ The file name must be exactly `model.gguf`. Check: `docker compose logs model-in
   (9 errors the device cannot find; prints which ones the model caught and the time per paragraph).
 
 ## Step 5 — email (once)
-Confirmation and password-reset emails need a sending mailbox, e.g. `no-reply@elcdt.com`
-(Hostinger email). Put its SMTP details in `.env`, then add these DNS records for `elcdt.com`
-so the emails do not land in spam: **SPF**, **DKIM** (both shown in the Hostinger email panel)
-and **DMARC**: `TXT _dmarc  "v=DMARC1; p=none; rua=mailto:<admin mailbox>"`.
-Without SMTP settings the API still works, but emails are only written to the log
-(`docker compose logs api`).
+The emails (confirm email, reset password, account approved) are sent from the owner's Gmail
+`etezazizam44@gmail.com`. Everything is already in `.env.example`; only one value is missing:
+
+1. The owner turns on 2-Step Verification in her Google account and creates an **App password**
+   at https://myaccount.google.com/apppasswords (name: Global-Proof). Google shows 16 letters.
+2. She gives you those 16 letters. Put them in `.env` (no spaces):
+   ```
+   SMTP_PASSWORD=abcdefghijklmnop
+   ```
+   All the other `SMTP_*` lines are already filled from `.env.example`.
+3. `docker compose up -d`, then test: register a new account on the site; the confirmation email must
+   arrive. If not: `docker compose logs api | grep -i smtp`.
+
+No DNS records are needed for Gmail. Gmail sends about 500 emails a day; to send from
+`no-reply@elcdt.com` later, change the `SMTP_*` lines to the Hostinger mailbox and add SPF, DKIM and DMARC
+records for `elcdt.com`. Without `SMTP_PASSWORD` the API still works, but emails are only written to the
+log (`docker compose logs api`) and nobody can confirm an account.
 
 ## Backups
 ```bash

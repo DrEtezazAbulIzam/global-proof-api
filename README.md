@@ -14,6 +14,14 @@ deploy/       Docker Compose, Nginx, HTTPS, and setup notes for the server admin
 
 **Deployment: see [DEPLOY.md](DEPLOY.md).**
 
+### Quick facts for the server admin
+| what | where |
+|---|---|
+| AI model | `models/model.gguf` in this project ([download](https://huggingface.co/bartowski/Qwen2.5-7B-Instruct-GGUF/resolve/main/Qwen2.5-7B-Instruct-Q4_K_M.gguf), or automatic on first start) |
+| settings | `.env` (copy of `.env.example`) |
+| email | Gmail `etezazizam44@gmail.com`: only `SMTP_PASSWORD` (Google App password from the owner) is left to fill — see DEPLOY.md, Step 5 |
+| sites | `global-proof.elcdt.com` (site + `/app`), `admin.global-proof.elcdt.com` (dashboard) |
+
 ## Privacy
 Levels 1-2 run on the user's device; the PDF does not leave it. The server
 stores report metadata only. A PDF is uploaded for levels 3-4 only with the
