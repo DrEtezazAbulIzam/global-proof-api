@@ -1,42 +1,46 @@
-# Tadqeeq — deployment guide (for the server admin)
+# Global-Proof — deployment guide (for the server admin)
 
-Server: Hostinger KVM 8 · Domain: **https://tadqeeq.elcdt.com**
+Server: Hostinger KVM 8 · Domains: **https://tadqeeq.elcdt.com** (site, app, API) and **https://admin.tadqeeq.elcdt.com** (administration)
 
-Each repo runs as **its own Docker container**:
+Three repositories run on the server, each as **its own Docker container(s)**:
 
-| repo | container | port (server only) | serves | status |
-|---|---|---|---|---|
-| `tadqeeq-app` | `tadqeeq-web` | `127.0.0.1:8081` | landing page, web app, model files | **ready** (see its DEPLOY.md) |
-| `tadqeeq-server` (this repo) | `tadqeeq-api`, `tadqeeq-worker`, `tadqeeq-llm`, `tadqeeq-db` (PostgreSQL) | `127.0.0.1:8000` | API: accounts, devices, history, statistics, support, admin, levels 3-4; public `/verify/` page | **ready** |
-| `tadqeeq-lab` | — | — | never deployed (tests only) | — |
+| repo | containers | port (server only) | serves |
+|---|---|---|---|
+| `global-proof-api` (this repo) | `tadqeeq-api`, `tadqeeq-worker`, `tadqeeq-llm`, `tadqeeq-db` (PostgreSQL) | `127.0.0.1:8000` | API: accounts, devices, reports, statistics, support, admin, score settings, levels 3-4; public `/verify/` page |
+| `global-proof-web` | `global-proof-web` | `127.0.0.1:8081` | public site, web version of the app, model files |
+| `global-proof-dashboard` | `global-proof-dashboard` | `127.0.0.1:8082` | administration site |
 
-The server's own Nginx receives `https://tadqeeq.elcdt.com` and forwards it
-to the right container. Steps 1 and 2 are done **once**.
+Not deployed: `global-proof-app` (code + Android/iPhone builds on GitHub) and `global-proof-lab` (tests).
+
+The server's own Nginx receives both domains and forwards them to the right container.
+Steps 1 and 2 are done **once**.
 
 ## Step 1 — DNS (once)
-Add an **A record** `tadqeeq` → the server's IP (in the DNS of `elcdt.com`).
-Check: `dig +short tadqeeq.elcdt.com` returns the server IP.
+Add two **A records** → the server's IP (in the DNS of `elcdt.com`): `tadqeeq` and `admin.tadqeeq`.
+Check: `dig +short tadqeeq.elcdt.com` and `dig +short admin.tadqeeq.elcdt.com` return the server IP.
 
 ## Step 2 — Nginx + HTTPS on the server (once)
 ```bash
 sudo apt install -y nginx certbot python3-certbot-nginx
-sudo cp deploy/nginx/tadqeeq.conf /etc/nginx/sites-available/tadqeeq.conf
-sudo ln -s /etc/nginx/sites-available/tadqeeq.conf /etc/nginx/sites-enabled/
+sudo cp deploy/nginx/global-proof.conf /etc/nginx/sites-available/global-proof.conf
+sudo ln -s /etc/nginx/sites-available/global-proof.conf /etc/nginx/sites-enabled/
 sudo nginx -t && sudo systemctl reload nginx
-sudo certbot --nginx -d tadqeeq.elcdt.com
+sudo certbot --nginx -d tadqeeq.elcdt.com -d admin.tadqeeq.elcdt.com
 ```
 (If the server already uses another reverse proxy, the only rules needed are in
-`deploy/nginx/tadqeeq.conf`: `/api/` → `127.0.0.1:8000/` (prefix removed), `/verify/` → `127.0.0.1:8000`,
-everything else → `127.0.0.1:8081`.)
+`deploy/nginx/global-proof.conf`: on both domains `/api/` → `127.0.0.1:8000/` (prefix removed);
+main domain `/verify/` → `127.0.0.1:8000`, everything else → `127.0.0.1:8081`; admin domain everything else → `127.0.0.1:8082`.)
 
-## Step 3 — the app container
-Follow `DEPLOY.md` in the **tadqeeq-app** repo (clone + `docker compose up -d --build`).
-Then open https://tadqeeq.elcdt.com — the site in Arabic (`/`), English (`/en/`) and Turkish (`/tr/`); the app is at `/app/`.
+## Step 3 — web and dashboard containers
+- **global-proof-web:** follow its `DEPLOY.md` (clone **with** `--recurse-submodules`, then `docker compose up -d --build`).
+  Then open https://tadqeeq.elcdt.com — the site in Arabic (`/`), English (`/en/`) and Turkish (`/tr/`); the app is at `/app/`.
+- **global-proof-dashboard:** follow its `DEPLOY.md` (clone, `docker compose up -d --build`).
+  Then open https://admin.tadqeeq.elcdt.com and sign in with the `ADMIN_EMAIL` account.
 
 ## Step 4 — this repo (API + database)
 ```bash
-git clone https://github.com/DrEtezazAbulIzam/tadqeeq-server.git /opt/tadqeeq-server
-cd /opt/tadqeeq-server
+git clone https://github.com/DrEtezazAbulIzam/global-proof-api.git /opt/global-proof-api
+cd /opt/global-proof-api
 cp .env.example .env
 nano .env        # fill POSTGRES_PASSWORD, SECRET_KEY (openssl rand -base64 48), ADMIN_EMAIL, SMTP_*
 docker compose up -d --build
@@ -44,6 +48,7 @@ curl http://127.0.0.1:8000/health     # -> {"ok":true}
 ```
 - The database lives in the Docker volume `tadqeeq-db` (kept across updates).
 - The account registered with `ADMIN_EMAIL` becomes the administrator.
+- Existing databases are updated automatically on start (new columns are added; nothing is removed).
 - API documentation: https://tadqeeq.elcdt.com/api/docs
 - The first start also **downloads the AI model for levels 3-4 (about 4.7 GB)** into the volume
   `tadqeeq-models`; this happens once and can take a while. Follow it with `docker compose logs -f model-init`.
@@ -76,10 +81,12 @@ docker exec tadqeeq-db pg_dump -U tadqeeq tadqeeq | gzip > /root/backups/tadqeeq
 (add to cron daily). The server never stores documents, only report data.
 
 ## Mobile apps
-The Android APK is built on GitHub (tadqeeq-app → Actions → **Android app**); see `MOBILE.md` in tadqeeq-app.
+The Android APK is built on GitHub (global-proof-app → Actions → **Android app**); see `MOBILE.md` in global-proof-app.
 The API already accepts the apps' origins (`https://localhost`, `capacitor://localhost`) in `CORS_ORIGINS`.
 
-## Updating any repo
+## Updating
 ```bash
-cd /opt/<repo> && git pull && docker compose up -d --build
+cd /opt/global-proof-api       && git pull && docker compose up -d --build
+cd /opt/global-proof-dashboard && git pull && docker compose up -d --build
+cd /opt/global-proof-web       && git pull --recurse-submodules && git submodule update --init && docker compose up -d --build
 ```
