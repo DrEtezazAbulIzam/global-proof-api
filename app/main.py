@@ -386,6 +386,41 @@ def my_reports(user: ME, db: DB, limit: int = Query(50, le=200), offset: int = 0
     return {"total": total, "items": [report_out(r) for r in rows]}
 
 
+def summarize_reports(rows: list[Report]) -> dict:
+    """Totals over a set of reports (withdrawn ones excluded): used for a user's own statistics."""
+    rows = [r for r in rows if not r.revoked]
+    by_level: dict[str, int] = {}
+    by_severity: dict[str, int] = {}
+    months: dict[str, dict] = {}
+    for r in rows:
+        errs = 0
+        for lv, sev in (r.counts or {}).items():
+            for name, n in (sev or {}).items():
+                by_level[str(lv)] = by_level.get(str(lv), 0) + int(n)
+                by_severity[name] = by_severity.get(name, 0) + int(n)
+                errs += int(n)
+        m = (r.report_date or r.created_at.date().isoformat())[:7]
+        cur = months.setdefault(m, {"month": m, "reports": 0, "pages": 0, "errors": 0})
+        cur["reports"] += 1
+        cur["pages"] += r.pages
+        cur["errors"] += errs
+    words = sum(r.words for r in rows)
+    errors = sum(by_level.values())
+    return {
+        "reports": len(rows), "pages": sum(r.pages for r in rows), "words": words, "errors": errors,
+        "per_1000": round(errors * 1000 / words, 1) if words else 0,
+        "avg_score": round(sum(r.score for r in rows) / len(rows), 1) if rows else 0,
+        "passed": sum(1 for r in rows if r.passed),
+        "by_level": by_level, "by_severity": by_severity,
+        "months": [months[k] for k in sorted(months)][-12:],
+    }
+
+
+@app.get("/me/stats")
+def my_stats(user: ME, db: DB) -> dict:
+    return summarize_reports(list(db.scalars(select(Report).where(Report.user_id == user.id))))
+
+
 @app.delete("/reports/{reference}")
 def revoke_report(reference: str, user: ME, db: DB) -> dict:
     r = db.scalar(select(Report).where(Report.reference == reference, Report.user_id == user.id))
