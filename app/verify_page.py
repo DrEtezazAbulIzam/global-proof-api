@@ -1,4 +1,4 @@
-"""Public page behind the QR code of a report: https://tadqeeq.elcdt.com/verify/<reference>.
+"""Public page behind the QR code of a report: https://global-proof.elcdt.com/verify/<reference>.
 
 Shows whether the report is registered and valid, its key data, and lets the
 reader check that a PDF is the exact document that was proofread (SHA-256 is

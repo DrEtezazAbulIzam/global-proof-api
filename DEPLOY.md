@@ -1,6 +1,6 @@
 # Global-Proof — deployment guide (for the server admin)
 
-Server: Hostinger KVM 8 · Domains: **https://tadqeeq.elcdt.com** (site, app, API) and **https://admin.tadqeeq.elcdt.com** (administration)
+Server: Hostinger KVM 8 · Domains: **https://global-proof.elcdt.com** (site, app, API) and **https://admin.global-proof.elcdt.com** (administration)
 
 Three repositories run on the server, each as **its own Docker container(s)**:
 
@@ -16,8 +16,8 @@ The server's own Nginx receives both domains and forwards them to the right cont
 Steps 1 and 2 are done **once**.
 
 ## Step 1 — DNS (once)
-Add two **A records** → the server's IP (in the DNS of `elcdt.com`): `tadqeeq` and `admin.tadqeeq`.
-Check: `dig +short tadqeeq.elcdt.com` and `dig +short admin.tadqeeq.elcdt.com` return the server IP.
+Add two **A records** → the server's IP (in the DNS of `elcdt.com`): `global-proof` and `admin.global-proof`.
+Check: `dig +short global-proof.elcdt.com` and `dig +short admin.global-proof.elcdt.com` return the server IP.
 
 ## Step 2 — Nginx + HTTPS on the server (once)
 ```bash
@@ -25,7 +25,7 @@ sudo apt install -y nginx certbot python3-certbot-nginx
 sudo cp deploy/nginx/global-proof.conf /etc/nginx/sites-available/global-proof.conf
 sudo ln -s /etc/nginx/sites-available/global-proof.conf /etc/nginx/sites-enabled/
 sudo nginx -t && sudo systemctl reload nginx
-sudo certbot --nginx -d tadqeeq.elcdt.com -d admin.tadqeeq.elcdt.com
+sudo certbot --nginx -d global-proof.elcdt.com -d admin.global-proof.elcdt.com
 ```
 (If the server already uses another reverse proxy, the only rules needed are in
 `deploy/nginx/global-proof.conf`: on both domains `/api/` → `127.0.0.1:8000/` (prefix removed);
@@ -33,9 +33,9 @@ main domain `/verify/` → `127.0.0.1:8000`, everything else → `127.0.0.1:8081
 
 ## Step 3 — web and dashboard containers
 - **global-proof-web:** follow its `DEPLOY.md` (clone **with** `--recurse-submodules`, then `docker compose up -d --build`).
-  Then open https://tadqeeq.elcdt.com — the site in Arabic (`/`), English (`/en/`) and Turkish (`/tr/`); the app is at `/app/`.
+  Then open https://global-proof.elcdt.com — the site in Arabic (`/`), English (`/en/`) and Turkish (`/tr/`); the app is at `/app/`.
 - **global-proof-dashboard:** follow its `DEPLOY.md` (clone, `docker compose up -d --build`).
-  Then open https://admin.tadqeeq.elcdt.com and sign in with the `ADMIN_EMAIL` account.
+  Then open https://admin.global-proof.elcdt.com and sign in with the `ADMIN_EMAIL` account.
 
 ## Step 4 — this repo (API + database)
 ```bash
@@ -49,7 +49,7 @@ curl http://127.0.0.1:8000/health     # -> {"ok":true}
 - The database lives in the Docker volume `tadqeeq-db` (kept across updates).
 - The account registered with `ADMIN_EMAIL` becomes the administrator.
 - Existing databases are updated automatically on start (new columns are added; nothing is removed).
-- API documentation: https://tadqeeq.elcdt.com/api/docs
+- API documentation: https://global-proof.elcdt.com/api/docs
 - The first start also **downloads the AI model for levels 3-4 (about 4.7 GB)** into the volume
   `tadqeeq-models`; this happens once and can take a while. Follow it with `docker compose logs -f model-init`.
   Until it finishes, levels 1-2 work normally and the app shows levels 3-4 as unavailable.

@@ -1,7 +1,7 @@
 """Global-Proof API.
 
-Served behind the server's Nginx at https://tadqeeq.elcdt.com/api/ (prefix stripped)
-and https://tadqeeq.elcdt.com/verify/<reference> (public report verification page).
+Served behind the server's Nginx at https://global-proof.elcdt.com/api/ (prefix stripped)
+and https://global-proof.elcdt.com/verify/<reference> (public report verification page).
 """
 import logging
 import re

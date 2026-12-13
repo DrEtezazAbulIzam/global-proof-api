@@ -1,7 +1,7 @@
 # Tadqeeq — Server
 
 Backend for Tadqeeq, deployed on the Hostinger KVM 8 server at
-`https://tadqeeq.elcdt.com/api`.
+`https://global-proof.elcdt.com/api`.
 
 ## Layout
 ```

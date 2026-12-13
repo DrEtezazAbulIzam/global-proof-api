@@ -15,7 +15,7 @@ class Settings:
     refresh_days = int(_env("REFRESH_DAYS", "60"))
     max_devices = int(_env("MAX_DEVICES", "5"))
     # public base URL of the site (links in emails, QR verification)
-    public_url = _env("PUBLIC_URL", "https://tadqeeq.elcdt.com").rstrip("/")
+    public_url = _env("PUBLIC_URL", "https://global-proof.elcdt.com").rstrip("/")
     # email (SMTP). Without SMTP_HOST, emails are written to the log (development).
     smtp_host = _env("SMTP_HOST")
     smtp_port = int(_env("SMTP_PORT", "587"))
@@ -29,7 +29,7 @@ class Settings:
     admin_email = _env("ADMIN_EMAIL").lower()
     # set RATE_LIMIT=0 only in tests
     rate_limit = _env("RATE_LIMIT", "1") != "0"
-    cors_origins = [o.strip() for o in _env("CORS_ORIGINS", "https://tadqeeq.elcdt.com,https://localhost,capacitor://localhost,http://localhost").split(",") if o.strip()]
+    cors_origins = [o.strip() for o in _env("CORS_ORIGINS", "https://global-proof.elcdt.com,https://localhost,capacitor://localhost,http://localhost").split(",") if o.strip()]
 
     # levels 3-4: the server's own model behind an OpenAI-compatible API (llama.cpp server)
     llm_url = _env("LLM_URL", "http://llm:8080/v1").rstrip("/")
