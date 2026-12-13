@@ -1,0 +1,27 @@
+name: Mirror to GitLab
+
+# Every push to main on GitHub is copied to GitLab (gitlab.com/EtezazIzam/global-proof-api).
+# Needs the repository secret GITLAB_TOKEN (GitLab access token with write_repository).
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: mirror
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Push to GitLab
+        env:
+          GITLAB_TOKEN: ${{ secrets.GITLAB_TOKEN }}
+        run: |
+          if [ -z "$GITLAB_TOKEN" ]; then echo "::error::The GITLAB_TOKEN secret is not set"; exit 1; fi
+          git push "https://oauth2:${GITLAB_TOKEN}@gitlab.com/EtezazIzam/global-proof-api.git" HEAD:main
+          git push "https://oauth2:${GITLAB_TOKEN}@gitlab.com/EtezazIzam/global-proof-api.git" --tags
