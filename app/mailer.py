@@ -20,7 +20,17 @@ T = {
         "en": ("Reset your Global-Proof password", "Hello {name},", "You asked to reset your password. The link is valid for one hour. If this was not you, ignore this email.", "Set a new password"),
         "tr": ("Global-Proof şifrenizi sıfırlayın", "Merhaba {name},", "Şifrenizi sıfırlamak istediniz. Bağlantı bir saat geçerlidir. Bu isteği siz yapmadıysanız bu e-postayı yok sayın.", "Yeni şifre belirle"),
     },
+    "approved": {
+        "ar": ("تفعيل الحساب في Global-Proof", "مرحباً {name}،", "وافقت الإدارة على الحساب، ويمكن الآن تسجيل الدخول واستخدام Global-Proof.", "تسجيل الدخول"),
+        "en": ("Your Global-Proof account is active", "Hello {name},", "The administration has approved your account. You can now sign in and use Global-Proof.", "Sign in"),
+        "tr": ("Global-Proof hesabınız etkinleştirildi", "Merhaba {name},", "Yönetim hesabınızı onayladı. Artık giriş yapıp Global-Proof'u kullanabilirsiniz.", "Giriş yap"),
+    },
 }
+
+
+def brand(html: str) -> str:
+    """Keep the product name whole and left to right inside Arabic text."""
+    return html.replace("Global-Proof", '<bdi style="white-space:nowrap">Global-Proof</bdi>')
 
 
 def render(kind: str, lang: str, name: str, link: str) -> tuple[str, str, str]:
@@ -31,12 +41,16 @@ def render(kind: str, lang: str, name: str, link: str) -> tuple[str, str, str]:
     html = f"""<!doctype html><html dir="{d}"><body style="margin:0;background:#F3EDF8;font-family:Tahoma,Arial,sans-serif">
 <table width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:28px 12px">
 <table width="520" cellpadding="0" cellspacing="0" style="background:#fff;border-radius:16px;overflow:hidden">
-<tr><td style="background:#311B42;color:#fff;padding:18px 24px;font-size:20px;font-weight:bold">Global-Proof</td></tr>
+<tr><td style="background:#311B42;color:#fff;padding:16px 24px;font-size:20px;font-weight:bold" dir="ltr">
+<img src="{escape(settings.public_url)}/app/icon-192.png" width="36" height="36" alt="" style="vertical-align:middle;border-radius:8px;margin-right:10px">
+<span style="vertical-align:middle">Global-Proof</span></td></tr>
 <tr><td style="padding:24px;color:#14112B;font-size:15px;line-height:1.7" dir="{d}">
-<p style="margin:0 0 8px">{escape(hello)}</p><p style="margin:0 0 20px">{escape(body)}</p>
+<p style="margin:0 0 8px">{escape(hello)}</p><p style="margin:0 0 20px">{brand(escape(body))}</p>
 <a href="{escape(link)}" style="display:inline-block;background:#E4F23A;color:#14112B;text-decoration:none;font-weight:bold;padding:12px 22px;border-radius:999px">{escape(button)}</a>
 <p style="margin:20px 0 0;font-size:12px;color:#5E5368;word-break:break-all" dir="ltr">{escape(link)}</p>
-</td></tr></table></td></tr></table></body></html>"""
+</td></tr>
+<tr><td style="padding:14px 24px;background:#F7F4FA;color:#8A8195;font-size:11px" dir="ltr">Global-Proof · {escape(settings.public_url.replace("https://", ""))} · © MedTechLE</td></tr>
+</table></td></tr></table></body></html>"""
     text = f"{hello}\n\n{body}\n\n{link}\n"
     return subject, text, html
 

@@ -23,6 +23,8 @@ class User(Base):
     password_hash: Mapped[str] = mapped_column(String(255))
     role: Mapped[str] = mapped_column(String(16), default="user")  # user | admin
     email_verified: Mapped[bool] = mapped_column(Boolean, default=False)
+    # False while the account waits for the administration (only when approval of new accounts is on)
+    approved: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")
     language: Mapped[str] = mapped_column(String(4), default="ar")
     disabled: Mapped[bool] = mapped_column(Boolean, default=False)
     # reviewer's e-signature as a small PNG/JPEG data URL, set once in the account
@@ -148,7 +150,7 @@ SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
 # columns added after the first release: (table, column, SQL type)
 ADDED_COLUMNS = [("users", "signature", "TEXT"), ("users", "scoring", "JSON"), ("reports", "scoring", "JSON"),
                  ("users", "deleted_at", "TIMESTAMP WITH TIME ZONE"),
-                 ("users", "report_prefs", "JSON")]
+                 ("users", "report_prefs", "JSON"), ("users", "approved", "BOOLEAN DEFAULT TRUE")]
 
 
 def init_db() -> None:

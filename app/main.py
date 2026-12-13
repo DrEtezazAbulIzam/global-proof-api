@@ -121,6 +121,17 @@ def platform_scoring(db: Session) -> dict:
             "passScore": v.get("passScore", SPEC_SCORING["passScore"]), "allow_user": v.get("allow_user", True)}
 
 
+class AccountSettingsIn(BaseModel):
+    """Who may use the platform: anyone who confirms the e-mail, or only accounts the administration approves."""
+    approval: bool = False
+
+
+def platform_accounts(db: Session) -> dict:
+    row = db.get(Setting, "accounts")
+    v = dict(row.value) if row and row.value else {}
+    return {"approval": v.get("approval", False)}
+
+
 class ReportSettingsIn(BaseModel):
     """Platform report options set by the administration."""
     qr: bool = True              # verification QR code on reports by default
@@ -188,6 +199,7 @@ class SupportIn(BaseModel):
 
 
 class UserAdminIn(BaseModel):
+    approved: bool | None = None   # let a new account in (when approval of new accounts is on)
     disabled: bool | None = None
     role: str | None = None
     restore: bool = False   # bring back an account the user deleted
@@ -285,16 +297,17 @@ def register(body: RegisterIn, db: DB) -> dict:
         existing.language = body.language if body.language in LANGS else existing.language
         db.commit()
         send_verify(db, existing)
-        return {"ok": True}
+        return {"ok": True, "approval": not existing.approved}
     if existing:
         raise HTTPException(status.HTTP_409_CONFLICT, "email_taken")
     role = "admin" if settings.admin_email and email == settings.admin_email else "user"
+    approval = platform_accounts(db)["approval"] and role != "admin"
     user = User(email=email, name=body.name.strip(), password_hash=hash_password(body.password), role=role,
-                language=body.language if body.language in LANGS else "ar")
+                language=body.language if body.language in LANGS else "ar", approved=not approval)
     db.add(user)
     db.commit()
     send_verify(db, user)
-    return {"ok": True}
+    return {"ok": True, "approval": approval}
 
 
 @app.post("/auth/verify-email")
@@ -302,7 +315,7 @@ def verify_email(body: TokenIn, db: DB) -> dict:
     user = use_email_token(db, body.token, "verify")
     user.email_verified = True
     db.commit()
-    return {"ok": True}
+    return {"ok": True, "approved": user.approved}
 
 
 @app.post("/auth/resend-verification", dependencies=[Depends(mail_limit)])
@@ -322,6 +335,8 @@ def login(body: LoginIn, db: DB) -> dict:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "account_disabled")
     if not user.email_verified:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "email_not_verified")
+    if not user.approved:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "pending_approval")
     active = db.scalars(select(Device).where(Device.user_id == user.id, Device.revoked.is_(False))
                         .order_by(Device.last_seen)).all()
     revoked = None
@@ -343,7 +358,7 @@ def refresh(body: RefreshIn, db: DB) -> dict:
     if not dev or dev.revoked or aware(dev.expires_at) < now():
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "session_ended")
     user = db.get(User, dev.user_id)
-    if not user or user.disabled or user.deleted_at:
+    if not user or user.disabled or user.deleted_at or not user.approved:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "session_ended")
     return session_pair(db, user, dev)  # rotates the refresh token
 
@@ -586,6 +601,7 @@ def admin_stats(_: ADMIN, db: DB) -> dict:
     return {
         "users": db.scalar(select(func.count(User.id)).where(User.deleted_at.is_(None))),
         "deleted_users": db.scalar(select(func.count(User.id)).where(User.deleted_at.is_not(None))),
+        "pending_users": db.scalar(select(func.count(User.id)).where(User.approved.is_(False), User.deleted_at.is_(None))),
         "verified_users": db.scalar(select(func.count(User.id)).where(User.email_verified.is_(True))),
         "reports": db.scalar(select(func.count(Report.id))),
         "reports_30d": db.scalar(select(func.count(Report.id)).where(Report.created_at >= since)),
@@ -603,6 +619,8 @@ def admin_users(_: ADMIN, db: DB, q: str = "", limit: int = Query(100, le=500)) 
     for u in db.scalars(stmt.order_by(User.created_at.desc()).limit(limit)).all():
         d = user_out(u)
         d["disabled"] = u.disabled
+        d["approved"] = u.approved
+        d["email_verified"] = u.email_verified
         d["deleted_at"] = u.deleted_at.isoformat() if u.deleted_at else None
         d["reports"] = db.scalar(select(func.count(Report.id)).where(Report.user_id == u.id))
         d["devices"] = db.scalar(select(func.count(Device.id)).where(Device.user_id == u.id, Device.revoked.is_(False)))
@@ -626,6 +644,14 @@ def admin_update_user(user_id: int, body: UserAdminIn, admin: ADMIN, db: DB) -> 
         u.role = body.role
     if body.restore:
         u.deleted_at = None
+    if body.approved is not None:
+        was = u.approved
+        u.approved = body.approved
+        if not body.approved:
+            for d in u.devices:
+                d.revoked = True
+        elif not was:
+            mailer.send_template("approved", u.email, u.language, u.name, f"{settings.public_url}/app/")
     db.commit()
     return user_out(u)
 
@@ -716,6 +742,22 @@ def reset_scoring(_: ADMIN, db: DB) -> dict:
     db.add(ScoringChange(user_id=None, actor_id=_.id, action="reset", value=None))
     db.commit()
     return platform_scoring(db)
+
+@app.get("/settings/accounts")
+def get_account_settings(db: DB) -> dict:
+    """Whether new accounts wait for the administration's approval."""
+    return platform_accounts(db)
+
+
+@app.put("/admin/settings/accounts")
+def set_account_settings(body: AccountSettingsIn, _: ADMIN, db: DB) -> dict:
+    row = db.get(Setting, "accounts") or Setting(key="accounts")
+    row.value = body.model_dump()
+    row.updated_at = now()
+    db.add(row)
+    db.commit()
+    return platform_accounts(db)
+
 
 @app.get("/settings/report")
 def get_report_settings(db: DB) -> dict:

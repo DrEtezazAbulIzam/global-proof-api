@@ -300,3 +300,22 @@ def test_report_settings_qr_and_language(c):
     me = c.patch("/me", json={"report_prefs": {**prefs, "qr": True}}, headers=auth(tok)).json()
     assert me["report_prefs"]["qr"] is False
     c.put("/admin/settings/report", json={"qr": True, "allow_user": True}, headers=auth(admin))
+
+
+def test_account_approval(c):
+    from app import mailer
+    admin = c.post("/auth/login", json={"email": "admin@example.com", "password": "correct horse 1",
+                                         "device_name": "Chrome", "platform": "web"}).json()
+    assert c.get("/settings/accounts").json() == {"approval": False}
+    assert c.put("/admin/settings/accounts", json={"approval": True}, headers=auth(admin)).json()["approval"] is True
+    r = c.post("/auth/register", json={"email": "wait@example.com", "password": "correct horse 1", "name": "Wait", "language": "ar"})
+    assert r.json()["approval"] is True
+    c.post("/auth/verify-email", json={"token": token_from("verify", "wait@example.com")})
+    login = lambda: c.post("/auth/login", json={"email": "wait@example.com", "password": "correct horse 1", "device_name": "x", "platform": "web"})
+    assert login().status_code == 403 and login().json()["detail"] == "pending_approval"
+    row = c.get("/admin/users?q=wait", headers=auth(admin)).json()[0]
+    assert row["approved"] is False and c.get("/admin/stats", headers=auth(admin)).json()["pending_users"] >= 1
+    c.patch(f"/admin/users/{row['id']}", json={"approved": True}, headers=auth(admin))
+    assert mailer.outbox[-1]["kind"] == "approved" and mailer.outbox[-1]["to"] == "wait@example.com"
+    assert login().status_code == 200
+    c.put("/admin/settings/accounts", json={"approval": False}, headers=auth(admin))
