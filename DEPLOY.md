@@ -81,6 +81,8 @@ The file name must be exactly `model.gguf`. Check: `docker compose logs model-in
 - Speed on the KVM 8: roughly 5–10 seconds per paragraph; a 25-page document takes several minutes,
   shown to the user as progress. Jobs are processed one after another.
 - Check: `curl http://127.0.0.1:8000/style/health` → `{"available":true}`.
+- Quality check of the contextual grammar on the real model: `docker compose exec worker python -m app.selftest`
+  (9 errors the device cannot find; prints which ones the model caught and the time per paragraph).
 
 ## Step 5 — email (once)
 Confirmation and password-reset emails need a sending mailbox, e.g. `no-reply@elcdt.com`
