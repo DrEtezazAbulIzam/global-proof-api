@@ -770,6 +770,31 @@ def set_account_settings(body: AccountSettingsIn, _: ADMIN, db: DB) -> dict:
     return platform_accounts(db)
 
 
+class ContactIn(BaseModel):
+    """Contact details shown in the app's support screen, set by the administration."""
+    email: str = Field(default="", max_length=200)
+    whatsapp: str = Field(default="", max_length=20, pattern=r"^[0-9]*$")   # digits with country code, no +
+
+
+@app.get("/settings/contact")
+def get_contact(db: DB) -> dict:
+    row = db.get(Setting, "contact")
+    v = dict(row.value) if row and row.value else {}
+    return {"email": v.get("email", ""), "whatsapp": v.get("whatsapp", "")}
+
+
+@app.put("/admin/settings/contact")
+def set_contact(body: ContactIn, _: ADMIN, db: DB) -> dict:
+    if body.email and ("@" not in body.email or " " in body.email):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "bad_email")
+    row = db.get(Setting, "contact") or Setting(key="contact")
+    row.value = body.model_dump()
+    row.updated_at = now()
+    db.add(row)
+    db.commit()
+    return get_contact(db)
+
+
 @app.get("/settings/letterhead")
 def get_letterhead(db: DB) -> dict:
     """Default letterhead for reports, set by the administration (null: the built-in one)."""

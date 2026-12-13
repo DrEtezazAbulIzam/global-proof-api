@@ -349,3 +349,13 @@ def test_default_letterhead(c):
     user = signup(c, "lh@example.com")
     assert c.put("/admin/settings/letterhead", json=lh, headers=auth(user)).status_code == 403
     assert c.delete("/admin/settings/letterhead", headers=auth(admin)).json() == {"letterhead": None}
+
+
+def test_contact_settings(c):
+    admin = c.post("/auth/login", json={"email": "admin@example.com", "password": "correct horse 1",
+                                         "device_name": "Chrome", "platform": "web"}).json()
+    assert c.get("/settings/contact").json() == {"email": "", "whatsapp": ""}
+    assert c.put("/admin/settings/contact", json={"email": "help@example.org", "whatsapp": "963900000000"}, headers=auth(admin)).json()["whatsapp"] == "963900000000"
+    assert c.put("/admin/settings/contact", json={"email": "nope", "whatsapp": ""}, headers=auth(admin)).status_code == 400
+    assert c.put("/admin/settings/contact", json={"email": "", "whatsapp": "+96"}, headers=auth(admin)).status_code == 422
+    assert c.get("/settings/contact").json()["email"] == "help@example.org"
