@@ -543,3 +543,39 @@ def admin_update_ticket(ticket_id: int, body: TicketAdminIn, _: ADMIN, db: DB) -
         t.admin_note = body.admin_note
     db.commit()
     return {"ok": True}
+
+
+class ReportAdminIn(BaseModel):
+    revoked: bool
+
+
+@app.get("/admin/reports")
+def admin_reports(_: ADMIN, db: DB, q: str = "", limit: int = Query(200, le=500)) -> list[dict]:
+    """All registered reports (metadata only), newest first, searchable by reference, file, reviewer or e-mail."""
+    stmt = select(Report, User.email).join(User, User.id == Report.user_id)
+    if q:
+        like = f"%{q.lower()}%"
+        stmt = stmt.where(func.lower(Report.reference).like(like) | func.lower(Report.file_name).like(like)
+                          | func.lower(Report.reviewer_name).like(like) | func.lower(User.email).like(like))
+    out = []
+    for r, email in db.execute(stmt.order_by(Report.created_at.desc()).limit(limit)).all():
+        d = report_out(r)
+        d["user_email"] = email
+        out.append(d)
+    return out
+
+
+@app.patch("/admin/reports/{reference}")
+def admin_update_report(reference: str, body: ReportAdminIn, _: ADMIN, db: DB) -> dict:
+    r = db.scalar(select(Report).where(Report.reference == reference))
+    if not r:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "not_found")
+    r.revoked = body.revoked
+    db.commit()
+    return report_out(r)
+
+
+@app.get("/admin/usage")
+def admin_usage(_: ADMIN, db: DB) -> dict:
+    """Totals over every report on the platform, by level, severity and month."""
+    return summarize_reports(list(db.scalars(select(Report))))

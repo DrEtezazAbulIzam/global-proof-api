@@ -187,3 +187,19 @@ def test_my_statistics(c):
     assert [m["month"] for m in st["months"]] == ["2026-11", "2026-12"]
     c.delete("/reports/TQ-20261110-0000BBBB", headers=auth(tok))  # withdrawn reports do not count
     assert c.get("/me/stats", headers=auth(tok)).json()["reports"] == 1
+
+
+def test_admin_reports_and_usage(c):
+    tok = signup(c, "rep-owner@example.com")
+    ref = "TQ-20261213-0000CCCC"
+    assert c.post("/reports", json={**REPORT, "reference": ref}, headers=auth(tok)).status_code == 201
+    assert c.get("/admin/reports", headers=auth(tok)).status_code == 403
+    admin = c.post("/auth/login", json={"email": "admin@example.com", "password": "correct horse 1",
+                                         "device_name": "Chrome", "platform": "web"}).json()
+    rows = c.get("/admin/reports?q=rep-owner", headers=auth(admin)).json()
+    assert [r["reference"] for r in rows] == [ref] and rows[0]["user_email"] == "rep-owner@example.com"
+    assert c.patch(f"/admin/reports/{ref}", json={"revoked": True}, headers=auth(admin)).json()["revoked"] is True
+    assert c.get(f"/reports/verify/{ref}").json()["revoked"] is True
+    assert c.patch(f"/admin/reports/{ref}", json={"revoked": False}, headers=auth(admin)).json()["revoked"] is False
+    usage = c.get("/admin/usage", headers=auth(admin)).json()
+    assert usage["reports"] >= 1 and "months" in usage
