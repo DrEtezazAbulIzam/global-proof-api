@@ -1,0 +1,154 @@
+import os
+import re
+import tempfile
+
+os.environ["DATABASE_URL"] = "sqlite:///" + os.path.join(tempfile.mkdtemp(), "t.db")
+os.environ["SECRET_KEY"] = "test-secret-key-long-enough-for-hs256-signing"
+os.environ["RATE_LIMIT"] = "0"
+os.environ["ADMIN_EMAIL"] = "admin@example.com"
+os.environ["MAX_DEVICES"] = "2"
+
+import pytest  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+
+from app import mailer  # noqa: E402
+from app.main import app  # noqa: E402
+
+
+@pytest.fixture(scope="module")
+def c():
+    with TestClient(app) as client:
+        yield client
+
+
+def token_from(kind: str, to: str) -> str:
+    mail = [m for m in mailer.outbox if m["kind"] == kind and m["to"] == to][-1]
+    return re.search(r"token=([\w-]+)", mail["link"]).group(1)
+
+
+def signup(c, email, pw="correct horse 1", name="Reviewer"):
+    assert c.post("/auth/register", json={"email": email, "password": pw, "name": name, "language": "ar"}).status_code == 201
+    assert c.post("/auth/verify-email", json={"token": token_from("verify", email)}).status_code == 200
+    r = c.post("/auth/login", json={"email": email, "password": pw, "device_name": "Chrome", "platform": "web"})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def auth(tok):
+    return {"Authorization": f"Bearer {tok['access_token']}"}
+
+
+def test_register_verify_login_and_errors(c):
+    assert c.post("/auth/register", json={"email": "a@example.com", "password": "short"}).status_code == 422
+    assert c.post("/auth/register", json={"email": "a@example.com", "password": "long enough 1"}).status_code == 201
+    assert c.post("/auth/register", json={"email": "A@example.com", "password": "long enough 1"}).status_code == 409
+    r = c.post("/auth/login", json={"email": "a@example.com", "password": "long enough 1"})
+    assert r.status_code == 403 and r.json()["detail"] == "email_not_verified"
+    assert c.post("/auth/verify-email", json={"token": "nope"}).status_code == 400
+    c.post("/auth/verify-email", json={"token": token_from("verify", "a@example.com")})
+    assert c.post("/auth/login", json={"email": "a@example.com", "password": "wrong"}).status_code == 401
+    tok = c.post("/auth/login", json={"email": "a@example.com", "password": "long enough 1"}).json()
+    me = c.get("/me", headers=auth(tok)).json()
+    assert me["email"] == "a@example.com" and me["email_verified"] and me["role"] == "user"
+
+
+def test_refresh_rotates_and_logout(c):
+    tok = signup(c, "b@example.com")
+    new = c.post("/auth/refresh", json={"refresh_token": tok["refresh_token"]}).json()
+    assert new["refresh_token"] != tok["refresh_token"]
+    # the old refresh token no longer works after rotation
+    assert c.post("/auth/refresh", json={"refresh_token": tok["refresh_token"]}).status_code == 401
+    assert c.post("/auth/logout", headers=auth(new)).status_code == 200
+    assert c.get("/me", headers=auth(new)).status_code == 401
+
+
+def test_password_reset_signs_out_everywhere(c):
+    tok = signup(c, "c@example.com")
+    assert c.post("/auth/forgot", json={"email": "c@example.com"}).status_code == 200
+    assert c.post("/auth/forgot", json={"email": "nobody@example.com"}).status_code == 200  # no account leak
+    t = token_from("reset", "c@example.com")
+    assert c.post("/auth/reset", json={"token": t, "password": "a new password"}).status_code == 200
+    assert c.post("/auth/reset", json={"token": t, "password": "again again"}).status_code == 400  # single use
+    assert c.get("/me", headers=auth(tok)).status_code == 401
+    assert c.post("/auth/login", json={"email": "c@example.com", "password": "a new password"}).status_code == 200
+
+
+def test_device_limit_and_removal(c):
+    signup(c, "d@example.com")
+    second = c.post("/auth/login", json={"email": "d@example.com", "password": "correct horse 1", "device_name": "Phone"}).json()
+    third = c.post("/auth/login", json={"email": "d@example.com", "password": "correct horse 1", "device_name": "Tablet"}).json()
+    assert third["signed_out_device"] == "Chrome"  # MAX_DEVICES=2: least recently used is signed out
+    ds = c.get("/devices", headers=auth(third)).json()
+    assert [d["name"] for d in ds] == ["Tablet", "Phone"] and ds[0]["current"]
+    phone = next(d for d in ds if d["name"] == "Phone")
+    assert c.delete(f"/devices/{phone['id']}", headers=auth(third)).status_code == 200
+    assert c.get("/me", headers=auth(second)).status_code == 401
+
+
+REPORT = {"reference": "TQ-20261213-ABCDEF12", "file_name": "book.pdf", "file_sha256": "a" * 64, "pages": 25,
+          "words": 8800, "dialect": "us", "reviewer_name": "Dr. R", "report_date": "2026-12-13", "score": 91.5,
+          "passed": True, "counts": {"1": {"minor": 12}}, "shown": {"1": [5, 12]}}
+
+
+def test_reports_history_and_public_verification(c):
+    tok = signup(c, "e@example.com")
+    r = c.post("/reports", json=REPORT, headers=auth(tok))
+    assert r.status_code == 201 and r.json()["verify_url"].endswith("/verify/TQ-20261213-ABCDEF12")
+    assert c.post("/reports", json={**REPORT, "reference": "BAD"}, headers=auth(tok)).status_code == 400
+    other = signup(c, "f@example.com")
+    assert c.post("/reports", json=REPORT, headers=auth(other)).status_code == 409  # someone else's reference
+    hist = c.get("/reports", headers=auth(tok)).json()
+    assert hist["total"] == 1 and hist["items"][0]["file_name"] == "book.pdf"
+    assert c.get("/reports?q=book", headers=auth(tok)).json()["total"] == 1
+    assert c.get("/reports?q=zzz", headers=auth(tok)).json()["total"] == 0
+    pub = c.get("/reports/verify/TQ-20261213-ABCDEF12").json()
+    assert pub["score"] == 91.5 and "user_id" not in pub
+    page = c.get("/verify/TQ-20261213-ABCDEF12?lang=en")
+    assert page.status_code == 200 and "Valid, registered report" in page.text and "book.pdf" in page.text
+    assert "تقرير صالح" in c.get("/verify/TQ-20261213-ABCDEF12?lang=ar").text
+    assert c.get("/verify/TQ-20990101-00000000").status_code == 404
+    assert c.delete("/reports/TQ-20261213-ABCDEF12", headers=auth(tok)).status_code == 200
+    assert "withdrawn" in c.get("/verify/TQ-20261213-ABCDEF12?lang=en").text
+
+
+def test_support_and_admin(c):
+    user = signup(c, "g@example.com")
+    assert c.post("/support", json={"name": "G", "email": "g@example.com", "subject": "Help", "message": "Hi"},
+                  headers=auth(user)).status_code == 201
+    assert c.post("/support", json={"name": "Anon", "email": "x@example.com", "subject": "Q", "message": "?"}).status_code == 201
+    assert c.get("/support/mine", headers=auth(user)).json()[0]["subject"] == "Help"
+    assert c.get("/admin/stats", headers=auth(user)).status_code == 403
+    admin = signup(c, "admin@example.com")
+    stats = c.get("/admin/stats", headers=auth(admin)).json()
+    assert stats["open_tickets"] == 2 and stats["users"] >= 7
+    tickets = c.get("/admin/tickets?status=open", headers=auth(admin)).json()
+    assert c.patch(f"/admin/tickets/{tickets[0]['id']}", json={"status": "answered", "admin_note": "done"},
+                   headers=auth(admin)).status_code == 200
+    users = c.get("/admin/users?q=g@example", headers=auth(admin)).json()
+    gid = users[0]["id"]
+    assert c.patch(f"/admin/users/{gid}", json={"disabled": True}, headers=auth(admin)).status_code == 200
+    assert c.get("/me", headers=auth(user)).status_code == 401
+    me = c.get("/me", headers=auth(admin)).json()
+    assert c.patch(f"/admin/users/{me['id']}", json={"disabled": True}, headers=auth(admin)).status_code == 400
+
+
+def test_email_templates_in_three_languages():
+    for lang in ("ar", "en", "tr"):
+        subject, text, html = mailer.render("reset", lang, "Sara", "https://x/app/#/reset-password?token=abc")
+        assert "token=abc" in html and subject and ("rtl" in html) == (lang == "ar")
+
+
+def test_rate_limit_blocks_repeated_login(monkeypatch):
+    from app.config import settings
+    from app.security import RateLimit
+    monkeypatch.setattr(settings, "rate_limit", True)
+    lim = RateLimit(2, 60)
+
+    class Req:
+        headers = {}
+        client = type("C", (), {"host": "1.2.3.4"})()
+        url = type("U", (), {"path": "/auth/login"})()
+    lim(Req()); lim(Req())
+    with pytest.raises(Exception) as e:
+        lim(Req())
+    assert "too_many_requests" in str(e.value.detail)

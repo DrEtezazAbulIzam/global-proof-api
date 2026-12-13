@@ -1,0 +1,82 @@
+"""Public page behind the QR code of a report: https://tadqeeq.elcdt.com/verify/<reference>.
+
+Shows whether the report is registered and valid, its key data, and lets the
+reader check that a PDF is the exact document that was proofread (SHA-256 is
+computed in the browser; the file is not uploaded).
+"""
+from html import escape
+
+T = {
+    "ar": dict(title="التحقق من تقرير التدقيق", valid="تقرير صالح ومسجّل", revoked="تم إلغاء هذا التقرير من قِبل مُصدِره",
+               missing="لا يوجد تقرير بهذا الرقم المرجعي", ref="الرقم المرجعي", doc="المستند", pages="الصفحات",
+               words="الكلمات", reviewer="المدقق", date="تاريخ التقرير", score="درجة الجودة", result="النتيجة",
+               passed="ناجح", failed="غير ناجح", issued="تاريخ التسجيل", check="تحقّق من أن الملف هو نفسه الذي تم تدقيقه",
+               choose="اختر ملف PDF", same="مطابق: هذا هو الملف نفسه الذي تم تدقيقه", diff="غير مطابق: هذا الملف مختلف عن الملف الذي تم تدقيقه",
+               note="لا يُرفع الملف؛ تتم المقارنة على جهازك.", fp="البصمة (SHA-256)"),
+    "en": dict(title="Verify a proofreading report", valid="Valid, registered report", revoked="This report was withdrawn by its issuer",
+               missing="No report exists with this reference", ref="Reference", doc="Document", pages="Pages",
+               words="Words", reviewer="Reviewer", date="Report date", score="Quality score", result="Result",
+               passed="Pass", failed="Does not pass", issued="Registered on", check="Check that a file is the one that was proofread",
+               choose="Choose a PDF", same="Match: this is the exact file that was proofread", diff="No match: this file differs from the proofread file",
+               note="The file is not uploaded; it is compared on your device.", fp="Fingerprint (SHA-256)"),
+    "tr": dict(title="Düzelti raporunu doğrulayın", valid="Geçerli, kayıtlı rapor", revoked="Bu rapor düzenleyeni tarafından geri çekildi",
+               missing="Bu referansla bir rapor bulunamadı", ref="Referans", doc="Belge", pages="Sayfa",
+               words="Sözcük", reviewer="Düzeltmen", date="Rapor tarihi", score="Kalite puanı", result="Sonuç",
+               passed="Geçti", failed="Geçmedi", issued="Kayıt tarihi", check="Bir dosyanın denetlenen dosya olduğunu doğrulayın",
+               choose="PDF seçin", same="Eşleşiyor: denetlenen dosyanın aynısı", diff="Eşleşmiyor: bu dosya denetlenen dosyadan farklı",
+               note="Dosya yüklenmez; karşılaştırma cihazınızda yapılır.", fp="Parmak izi (SHA-256)"),
+}
+
+
+def verify_html(reference: str, r: dict | None, lang: str, public_url: str) -> str:
+    t = T.get(lang, T["ar"])
+    d = "rtl" if lang == "ar" else "ltr"
+    switch = " · ".join(f'<a href="?lang={code}"{" class=on" if code == lang else ""}>{name}</a>'
+                        for code, name in (("ar", "العربية"), ("en", "English"), ("tr", "Türkçe")))
+    if not r:
+        status_html = f'<div class="st bad">✕ {t["missing"]}</div>'
+        body = f'<p class="muted">{t["ref"]}: <b dir="ltr">{escape(reference)}</b></p>'
+    else:
+        ok = not r["revoked"]
+        status_html = (f'<div class="st ok">✓ {t["valid"]}</div>' if ok else f'<div class="st bad">✕ {t["revoked"]}</div>')
+        rows = [(t["ref"], f'<b dir="ltr">{escape(r["reference"])}</b>'), (t["doc"], f'<span dir="ltr">{escape(r["file_name"])}</span>'),
+                (t["pages"], r["pages"]), (t["words"], r["words"]), (t["reviewer"], escape(r["reviewer_name"] or "—")),
+                (t["date"], f'<span dir="ltr">{escape(r["report_date"])}</span>'),
+                (t["score"], f'{r["score"]} — {t["passed"] if r["passed"] else t["failed"]}'),
+                (t["issued"], f'<span dir="ltr">{escape(r["created_at"][:10])}</span>')]
+        body = "<table>" + "".join(f"<tr><th>{k}</th><td>{v}</td></tr>" for k, v in rows) + "</table>"
+        body += f"""<div class="box"><h2>{t["check"]}</h2>
+<label class="btn">{t["choose"]}<input type="file" accept="application/pdf,.pdf" id="f" hidden></label>
+<div id="res" class="res"></div><p class="muted small">{t["note"]}</p>
+<p class="muted small">{t["fp"]}: <code dir="ltr">{escape(r["file_sha256"])}</code></p></div>
+<script>
+const expected = {r["file_sha256"]!r};
+document.getElementById('f').addEventListener('change', async (e) => {{
+  const f = e.target.files[0]; if (!f) return;
+  const h = await crypto.subtle.digest('SHA-256', await f.arrayBuffer());
+  const hex = [...new Uint8Array(h)].map(b => b.toString(16).padStart(2, '0')).join('');
+  const el = document.getElementById('res');
+  el.className = 'res ' + (hex === expected ? 'ok' : 'bad');
+  el.textContent = hex === expected ? {("✓ " + t["same"])!r} : {("✕ " + t["diff"])!r};
+}});
+</script>"""
+    return f"""<!doctype html><html lang="{lang}" dir="{d}"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>{t["title"]} · Tadqeeq</title>
+<link rel="icon" href="/app/icon-32.png">
+<style>
+body{{margin:0;background:#F3EDF8;color:#14112B;font-family:"Segoe UI",Tahoma,system-ui,sans-serif}}
+header{{background:#311B42;color:#fff;padding:14px 20px;display:flex;align-items:center;gap:10px}}
+header img{{width:34px;height:34px;border-radius:8px}} header b{{font-size:19px}} header .sw{{margin-inline-start:auto;font-size:14px}}
+header a{{color:#E8DBF5;text-decoration:none}} header a.on{{color:#E4F23A;font-weight:bold}}
+main{{max-width:640px;margin:24px auto;background:#fff;border-radius:18px;padding:24px}}
+h1{{font-size:22px;margin:0 0 14px}} h2{{font-size:16px;margin:0 0 10px}}
+.st{{padding:12px 16px;border-radius:12px;font-weight:bold;margin-bottom:16px}} .ok{{background:#E8F9D9;color:#1E6B12}} .bad{{background:#FDE2E3;color:#A1121A}}
+table{{width:100%;border-collapse:collapse}} th,td{{text-align:start;padding:9px 6px;border-bottom:1px solid #EEE6F5;font-size:15px}} th{{color:#5E5368;font-weight:normal;width:40%}}
+.box{{margin-top:22px;padding:16px;border-radius:14px;background:#F8F4FB}}
+.btn{{display:inline-block;background:#E4F23A;color:#14112B;padding:10px 18px;border-radius:999px;font-weight:bold;cursor:pointer}}
+.res{{margin-top:12px;padding:10px 14px;border-radius:10px;font-weight:bold}} .res:empty{{display:none}}
+.muted{{color:#5E5368}} .small{{font-size:12px}} code{{word-break:break-all;font-size:11px}}
+</style></head><body>
+<header><img src="/app/icon-192.png" alt=""><b>Tadqeeq</b><span class="sw">{switch}</span></header>
+<main><h1>{t["title"]}</h1>{status_html}{body}</main></body></html>"""

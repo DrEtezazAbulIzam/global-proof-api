@@ -1,0 +1,35 @@
+"""Settings, read from environment variables (see .env.example)."""
+import os
+import secrets
+
+
+def _env(name: str, default: str = "") -> str:
+    return os.environ.get(name, default)
+
+
+class Settings:
+    database_url = _env("DATABASE_URL", "sqlite:///./tadqeeq.db")
+    # signing key for access tokens; MUST be set in production
+    secret_key = _env("SECRET_KEY") or secrets.token_urlsafe(48)
+    access_minutes = int(_env("ACCESS_MINUTES", "15"))
+    refresh_days = int(_env("REFRESH_DAYS", "60"))
+    max_devices = int(_env("MAX_DEVICES", "5"))
+    # public base URL of the site (links in emails, QR verification)
+    public_url = _env("PUBLIC_URL", "https://tadqeeq.elcdt.com").rstrip("/")
+    # email (SMTP). Without SMTP_HOST, emails are written to the log (development).
+    smtp_host = _env("SMTP_HOST")
+    smtp_port = int(_env("SMTP_PORT", "587"))
+    smtp_user = _env("SMTP_USER")
+    smtp_password = _env("SMTP_PASSWORD")
+    smtp_from = _env("SMTP_FROM", "Tadqeeq <no-reply@elcdt.com>")
+    smtp_tls = _env("SMTP_TLS", "starttls")  # starttls | ssl | none
+    # where support messages are forwarded (comma separated)
+    support_inbox = [e.strip() for e in _env("SUPPORT_INBOX").split(",") if e.strip()]
+    # the first account registered with this email becomes admin
+    admin_email = _env("ADMIN_EMAIL").lower()
+    # set RATE_LIMIT=0 only in tests
+    rate_limit = _env("RATE_LIMIT", "1") != "0"
+    cors_origins = [o.strip() for o in _env("CORS_ORIGINS", "https://tadqeeq.elcdt.com,capacitor://localhost,http://localhost").split(",") if o.strip()]
+
+
+settings = Settings()

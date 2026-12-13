@@ -1,0 +1,485 @@
+"""Tadqeeq API.
+
+Served behind the server's Nginx at https://tadqeeq.elcdt.com/api/ (prefix stripped)
+and https://tadqeeq.elcdt.com/verify/<reference> (public report verification page).
+"""
+import logging
+import re
+from datetime import datetime, timedelta, timezone
+from typing import Annotated
+
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, status
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import HTMLResponse
+from pydantic import BaseModel, EmailStr, Field
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from . import mailer
+from .config import settings
+from .db import Device, EmailToken, Report, Ticket, User, get_db, init_db, now
+from .security import (RateLimit, access_token, admin_user, check_password, current_user, hash_password, new_token,
+                       optional_user, sha256)
+from .verify_page import verify_html
+
+logging.basicConfig(level=logging.INFO)
+app = FastAPI(title="Tadqeeq API", version="1.0.0", docs_url="/docs", redoc_url=None)
+app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins, allow_credentials=False,
+                   allow_methods=["*"], allow_headers=["*"])
+
+DB = Annotated[Session, Depends(get_db)]
+ME = Annotated[User, Depends(current_user)]
+ADMIN = Annotated[User, Depends(admin_user)]
+LANGS = ("ar", "en", "tr")
+REF_RE = re.compile(r"^TQ-\d{8}-[0-9A-F]{8}$")
+
+login_limit = RateLimit(10, 300)
+mail_limit = RateLimit(5, 900)
+support_limit = RateLimit(5, 3600)
+
+
+@app.on_event("startup")
+def _startup() -> None:
+    init_db()
+
+
+def aware(d: datetime) -> datetime:
+    """SQLite returns naive datetimes; treat them as UTC."""
+    return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
+
+
+# ------------------------------------------------------------------ schemas
+class RegisterIn(BaseModel):
+    email: EmailStr
+    password: str = Field(min_length=8, max_length=128)
+    name: str = Field(default="", max_length=120)
+    language: str = "ar"
+
+
+class LoginIn(BaseModel):
+    email: EmailStr
+    password: str
+    device_name: str = Field(default="", max_length=200)
+    platform: str = Field(default="web", max_length=40)
+
+
+class TokenIn(BaseModel):
+    token: str
+
+
+class RefreshIn(BaseModel):
+    refresh_token: str
+
+
+class EmailIn(BaseModel):
+    email: EmailStr
+
+
+class ResetIn(BaseModel):
+    token: str
+    password: str = Field(min_length=8, max_length=128)
+
+
+class ProfileIn(BaseModel):
+    name: str | None = Field(default=None, max_length=120)
+    language: str | None = None
+
+
+class PasswordIn(BaseModel):
+    old_password: str
+    new_password: str = Field(min_length=8, max_length=128)
+
+
+class ReportIn(BaseModel):
+    reference: str
+    file_name: str = Field(max_length=255)
+    file_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    pages: int = Field(ge=1, le=100000)
+    words: int = Field(ge=0)
+    dialect: str = Field(max_length=4)
+    reviewer_name: str = Field(max_length=160)
+    report_date: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+    score: float
+    passed: bool
+    counts: dict
+    shown: dict
+
+
+class SupportIn(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    email: EmailStr
+    subject: str = Field(min_length=1, max_length=200)
+    message: str = Field(min_length=1, max_length=5000)
+
+
+class UserAdminIn(BaseModel):
+    disabled: bool | None = None
+    role: str | None = None
+
+
+class TicketAdminIn(BaseModel):
+    status: str | None = None
+    admin_note: str | None = None
+
+
+def user_out(u: User) -> dict:
+    return {"id": u.id, "email": u.email, "name": u.name, "role": u.role, "language": u.language,
+            "email_verified": u.email_verified, "created_at": u.created_at.isoformat()}
+
+
+def device_out(d: Device, current: int | None = None) -> dict:
+    return {"id": d.id, "name": d.name, "platform": d.platform, "created_at": d.created_at.isoformat(),
+            "last_seen": d.last_seen.isoformat(), "current": d.id == current}
+
+
+def report_out(r: Report) -> dict:
+    return {"reference": r.reference, "file_name": r.file_name, "file_sha256": r.file_sha256, "pages": r.pages,
+            "words": r.words, "dialect": r.dialect, "reviewer_name": r.reviewer_name, "report_date": r.report_date,
+            "score": r.score, "passed": r.passed, "counts": r.counts, "shown": r.shown,
+            "created_at": r.created_at.isoformat(), "revoked": r.revoked,
+            "verify_url": f"{settings.public_url}/verify/{r.reference}"}
+
+
+# ------------------------------------------------------------------ helpers
+def email_token(db: Session, user: User, kind: str, hours: int) -> str:
+    tok = new_token()
+    db.add(EmailToken(user_id=user.id, kind=kind, token_hash=sha256(tok),
+                      expires_at=now() + timedelta(hours=hours)))
+    db.commit()
+    return tok
+
+
+def use_email_token(db: Session, tok: str, kind: str) -> User:
+    t = db.scalar(select(EmailToken).where(EmailToken.token_hash == sha256(tok), EmailToken.kind == kind))
+    if not t or t.used or aware(t.expires_at) < now():
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "invalid_or_expired_link")
+    t.used = True
+    user = db.get(User, t.user_id)
+    if not user:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "invalid_or_expired_link")
+    return user
+
+
+def send_verify(db: Session, user: User) -> None:
+    tok = email_token(db, user, "verify", 48)
+    mailer.send_template("verify", user.email, user.language, user.name, f"{settings.public_url}/app/#/verify-email?token={tok}")
+
+
+def session_pair(db: Session, user: User, device: Device) -> dict:
+    refresh = new_token()
+    device.refresh_hash = sha256(refresh)
+    device.last_seen = now()
+    device.expires_at = now() + timedelta(days=settings.refresh_days)
+    db.commit()
+    return {"access_token": access_token(user, device), "refresh_token": refresh,
+            "expires_in": settings.access_minutes * 60, "user": user_out(user), "device_id": device.id}
+
+
+def device_id_from(authorization: str | None) -> int | None:
+    import jwt
+    if not authorization or not authorization.lower().startswith("bearer "):
+        return None
+    try:
+        return int(jwt.decode(authorization[7:], settings.secret_key, algorithms=["HS256"]).get("dev"))
+    except Exception:
+        return None
+
+
+# ------------------------------------------------------------------ routes
+@app.get("/health")
+def health() -> dict:
+    return {"ok": True}
+
+
+@app.post("/auth/register", status_code=201, dependencies=[Depends(mail_limit)])
+def register(body: RegisterIn, db: DB) -> dict:
+    email = body.email.lower()
+    if db.scalar(select(User).where(User.email == email)):
+        raise HTTPException(status.HTTP_409_CONFLICT, "email_taken")
+    role = "admin" if settings.admin_email and email == settings.admin_email else "user"
+    user = User(email=email, name=body.name.strip(), password_hash=hash_password(body.password), role=role,
+                language=body.language if body.language in LANGS else "ar")
+    db.add(user)
+    db.commit()
+    send_verify(db, user)
+    return {"ok": True}
+
+
+@app.post("/auth/verify-email")
+def verify_email(body: TokenIn, db: DB) -> dict:
+    user = use_email_token(db, body.token, "verify")
+    user.email_verified = True
+    db.commit()
+    return {"ok": True}
+
+
+@app.post("/auth/resend-verification", dependencies=[Depends(mail_limit)])
+def resend_verification(body: EmailIn, db: DB) -> dict:
+    user = db.scalar(select(User).where(User.email == body.email.lower()))
+    if user and not user.email_verified:
+        send_verify(db, user)
+    return {"ok": True}  # same answer whether or not the account exists
+
+
+@app.post("/auth/login", dependencies=[Depends(login_limit)])
+def login(body: LoginIn, db: DB) -> dict:
+    user = db.scalar(select(User).where(User.email == body.email.lower()))
+    if not user or not check_password(user.password_hash, body.password):
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "wrong_email_or_password")
+    if user.disabled:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "account_disabled")
+    if not user.email_verified:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "email_not_verified")
+    active = db.scalars(select(Device).where(Device.user_id == user.id, Device.revoked.is_(False))
+                        .order_by(Device.last_seen)).all()
+    revoked = None
+    if len(active) >= settings.max_devices:  # sign out the least recently used device
+        active[0].revoked = True
+        revoked = active[0].name
+    dev = Device(user_id=user.id, name=body.device_name or "Device", platform=body.platform,
+                 refresh_hash="", expires_at=now())
+    db.add(dev)
+    db.commit()
+    out = session_pair(db, user, dev)
+    out["signed_out_device"] = revoked
+    return out
+
+
+@app.post("/auth/refresh")
+def refresh(body: RefreshIn, db: DB) -> dict:
+    dev = db.scalar(select(Device).where(Device.refresh_hash == sha256(body.refresh_token)))
+    if not dev or dev.revoked or aware(dev.expires_at) < now():
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "session_ended")
+    user = db.get(User, dev.user_id)
+    if not user or user.disabled:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "session_ended")
+    return session_pair(db, user, dev)  # rotates the refresh token
+
+
+@app.post("/auth/logout")
+def logout(user: ME, db: DB, authorization: str | None = Header(default=None)) -> dict:
+    dev = db.get(Device, device_id_from(authorization) or 0)
+    if dev and dev.user_id == user.id:
+        dev.revoked = True
+        db.commit()
+    return {"ok": True}
+
+
+@app.post("/auth/forgot", dependencies=[Depends(mail_limit)])
+def forgot(body: EmailIn, db: DB) -> dict:
+    user = db.scalar(select(User).where(User.email == body.email.lower()))
+    if user and not user.disabled:
+        tok = email_token(db, user, "reset", 1)
+        mailer.send_template("reset", user.email, user.language, user.name, f"{settings.public_url}/app/#/reset-password?token={tok}")
+    return {"ok": True}  # same answer whether or not the account exists
+
+
+@app.post("/auth/reset")
+def reset(body: ResetIn, db: DB) -> dict:
+    user = use_email_token(db, body.token, "reset")
+    user.password_hash = hash_password(body.password)
+    user.email_verified = True  # the link proves the address
+    for d in user.devices:  # sign out everywhere
+        d.revoked = True
+    db.commit()
+    return {"ok": True}
+
+
+@app.get("/me")
+def me(user: ME) -> dict:
+    return user_out(user)
+
+
+@app.patch("/me")
+def update_me(body: ProfileIn, user: ME, db: DB) -> dict:
+    if body.name is not None:
+        user.name = body.name.strip()
+    if body.language in LANGS:
+        user.language = body.language
+    db.commit()
+    return user_out(user)
+
+
+@app.post("/me/password")
+def change_password(body: PasswordIn, user: ME, db: DB, authorization: str | None = Header(default=None)) -> dict:
+    if not check_password(user.password_hash, body.old_password):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "wrong_password")
+    user.password_hash = hash_password(body.new_password)
+    keep = device_id_from(authorization)
+    for d in user.devices:  # other devices must sign in again
+        if d.id != keep:
+            d.revoked = True
+    db.commit()
+    return {"ok": True}
+
+
+@app.get("/devices")
+def devices(user: ME, db: DB, authorization: str | None = Header(default=None)) -> list[dict]:
+    cur = device_id_from(authorization)
+    ds = db.scalars(select(Device).where(Device.user_id == user.id, Device.revoked.is_(False))
+                    .order_by(Device.last_seen.desc())).all()
+    return [device_out(d, cur) for d in ds]
+
+
+@app.delete("/devices/{device_id}")
+def remove_device(device_id: int, user: ME, db: DB) -> dict:
+    d = db.get(Device, device_id)
+    if not d or d.user_id != user.id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "not_found")
+    d.revoked = True
+    db.commit()
+    return {"ok": True}
+
+
+@app.post("/reports", status_code=201)
+def create_report(body: ReportIn, user: ME, db: DB) -> dict:
+    if not REF_RE.match(body.reference):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "bad_reference")
+    existing = db.scalar(select(Report).where(Report.reference == body.reference))
+    if existing:
+        if existing.user_id != user.id:
+            raise HTTPException(status.HTTP_409_CONFLICT, "reference_taken")
+        for k, v in body.model_dump().items():  # re-issuing the same report updates it
+            setattr(existing, k, v)
+        db.commit()
+        return report_out(existing)
+    r = Report(user_id=user.id, **body.model_dump())
+    db.add(r)
+    db.commit()
+    return report_out(r)
+
+
+@app.get("/reports")
+def my_reports(user: ME, db: DB, limit: int = Query(50, le=200), offset: int = 0, q: str = "") -> dict:
+    stmt = select(Report).where(Report.user_id == user.id)
+    if q:
+        like = f"%{q.lower()}%"
+        stmt = stmt.where(func.lower(Report.file_name).like(like) | func.lower(Report.reference).like(like)
+                          | func.lower(Report.reviewer_name).like(like))
+    total = db.scalar(select(func.count()).select_from(stmt.subquery()))
+    rows = db.scalars(stmt.order_by(Report.created_at.desc()).limit(limit).offset(offset)).all()
+    return {"total": total, "items": [report_out(r) for r in rows]}
+
+
+@app.delete("/reports/{reference}")
+def revoke_report(reference: str, user: ME, db: DB) -> dict:
+    r = db.scalar(select(Report).where(Report.reference == reference, Report.user_id == user.id))
+    if not r:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "not_found")
+    r.revoked = True
+    db.commit()
+    return {"ok": True}
+
+
+def public_report(db: Session, reference: str) -> dict | None:
+    r = db.scalar(select(Report).where(Report.reference == reference))
+    if not r:
+        return None
+    out = report_out(r)
+    out.pop("verify_url", None)
+    return out
+
+
+@app.get("/reports/verify/{reference}")
+def verify_json(reference: str, db: DB) -> dict:
+    r = public_report(db, reference)
+    if not r:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "not_found")
+    return r
+
+
+@app.get("/verify/{reference}", response_class=HTMLResponse)
+def verify_page(reference: str, request: Request, db: DB, lang: str | None = None) -> HTMLResponse:
+    if lang not in LANGS:
+        al = request.headers.get("accept-language", "")[:2].lower()
+        lang = al if al in LANGS else "ar"
+    r = public_report(db, reference) if REF_RE.match(reference) else None
+    return HTMLResponse(verify_html(reference, r, lang, settings.public_url), status_code=200 if r else 404)
+
+
+@app.post("/support", status_code=201, dependencies=[Depends(support_limit)])
+def support(body: SupportIn, db: DB, user: User | None = Depends(optional_user)) -> dict:
+    t = Ticket(user_id=user.id if user else None, name=body.name, email=body.email.lower(),
+               subject=body.subject, message=body.message)
+    db.add(t)
+    db.commit()
+    for inbox in settings.support_inbox:
+        mailer.send(inbox, f"[Tadqeeq #{t.id}] {body.subject}",
+                    f"From: {body.name} <{body.email}>\nUser id: {user.id if user else '-'}\n\n{body.message}")
+    return {"id": t.id}
+
+
+@app.get("/support/mine")
+def my_tickets(user: ME, db: DB) -> list[dict]:
+    ts = db.scalars(select(Ticket).where(Ticket.user_id == user.id).order_by(Ticket.created_at.desc())).all()
+    return [{"id": t.id, "subject": t.subject, "status": t.status, "created_at": t.created_at.isoformat()} for t in ts]
+
+
+# ------------------------------------------------------------------ admin
+@app.get("/admin/stats")
+def admin_stats(_: ADMIN, db: DB) -> dict:
+    since = now() - timedelta(days=30)
+    return {
+        "users": db.scalar(select(func.count(User.id))),
+        "verified_users": db.scalar(select(func.count(User.id)).where(User.email_verified.is_(True))),
+        "reports": db.scalar(select(func.count(Report.id))),
+        "reports_30d": db.scalar(select(func.count(Report.id)).where(Report.created_at >= since)),
+        "active_devices": db.scalar(select(func.count(Device.id)).where(Device.revoked.is_(False))),
+        "open_tickets": db.scalar(select(func.count(Ticket.id)).where(Ticket.status == "open")),
+    }
+
+
+@app.get("/admin/users")
+def admin_users(_: ADMIN, db: DB, q: str = "", limit: int = Query(100, le=500)) -> list[dict]:
+    stmt = select(User)
+    if q:
+        stmt = stmt.where(func.lower(User.email).like(f"%{q.lower()}%") | func.lower(User.name).like(f"%{q.lower()}%"))
+    out = []
+    for u in db.scalars(stmt.order_by(User.created_at.desc()).limit(limit)).all():
+        d = user_out(u)
+        d["disabled"] = u.disabled
+        d["reports"] = db.scalar(select(func.count(Report.id)).where(Report.user_id == u.id))
+        d["devices"] = db.scalar(select(func.count(Device.id)).where(Device.user_id == u.id, Device.revoked.is_(False)))
+        out.append(d)
+    return out
+
+
+@app.patch("/admin/users/{user_id}")
+def admin_update_user(user_id: int, body: UserAdminIn, admin: ADMIN, db: DB) -> dict:
+    u = db.get(User, user_id)
+    if not u:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "not_found")
+    if u.id == admin.id and (body.disabled or body.role == "user"):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "cannot_change_self")
+    if body.disabled is not None:
+        u.disabled = body.disabled
+        if body.disabled:
+            for d in u.devices:
+                d.revoked = True
+    if body.role in ("user", "admin"):
+        u.role = body.role
+    db.commit()
+    return user_out(u)
+
+
+@app.get("/admin/tickets")
+def admin_tickets(_: ADMIN, db: DB, status_: str = Query("", alias="status")) -> list[dict]:
+    stmt = select(Ticket)
+    if status_:
+        stmt = stmt.where(Ticket.status == status_)
+    return [{"id": t.id, "name": t.name, "email": t.email, "subject": t.subject, "message": t.message,
+             "status": t.status, "admin_note": t.admin_note, "created_at": t.created_at.isoformat(),
+             "user_id": t.user_id} for t in db.scalars(stmt.order_by(Ticket.created_at.desc()).limit(500)).all()]
+
+
+@app.patch("/admin/tickets/{ticket_id}")
+def admin_update_ticket(ticket_id: int, body: TicketAdminIn, _: ADMIN, db: DB) -> dict:
+    t = db.get(Ticket, ticket_id)
+    if not t:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "not_found")
+    if body.status in ("open", "answered", "closed"):
+        t.status = body.status
+    if body.admin_note is not None:
+        t.admin_note = body.admin_note
+    db.commit()
+    return {"ok": True}

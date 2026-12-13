@@ -1,0 +1,33 @@
+services:
+  api:
+    build: .
+    image: tadqeeq-api
+    container_name: tadqeeq-api
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://tadqeeq:${POSTGRES_PASSWORD}@db:5432/tadqeeq
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8000:8000"   # the server's Nginx forwards /api/ and /verify/ here
+
+  db:
+    image: postgres:16-alpine
+    container_name: tadqeeq-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: tadqeeq
+      POSTGRES_USER: tadqeeq
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - tadqeeq-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tadqeeq -d tadqeeq"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  tadqeeq-db:

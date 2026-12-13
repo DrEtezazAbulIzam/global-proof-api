@@ -1,0 +1,78 @@
+"""Email in Arabic, English and Turkish. Without SMTP settings, emails go to the log."""
+import logging
+import smtplib
+import ssl
+from email.message import EmailMessage
+from html import escape
+
+from .config import settings
+
+log = logging.getLogger("tadqeeq.mail")
+
+T = {
+    "verify": {
+        "ar": ("تأكيد بريدك الإلكتروني في تدقيق", "أهلاً {name}،", "اضغط الزر لتأكيد بريدك الإلكتروني. صلاحية الرابط 48 ساعة.", "تأكيد البريد"),
+        "en": ("Confirm your email for Tadqeeq", "Hello {name},", "Press the button to confirm your email address. The link is valid for 48 hours.", "Confirm email"),
+        "tr": ("Tadqeeq e-posta adresinizi doğrulayın", "Merhaba {name},", "E-posta adresinizi doğrulamak için düğmeye basın. Bağlantı 48 saat geçerlidir.", "E-postayı doğrula"),
+    },
+    "reset": {
+        "ar": ("إعادة تعيين كلمة المرور في تدقيق", "أهلاً {name}،", "طلبت إعادة تعيين كلمة المرور. صلاحية الرابط ساعة واحدة. إذا لم تطلب ذلك فتجاهل هذه الرسالة.", "تعيين كلمة مرور جديدة"),
+        "en": ("Reset your Tadqeeq password", "Hello {name},", "You asked to reset your password. The link is valid for one hour. If this was not you, ignore this email.", "Set a new password"),
+        "tr": ("Tadqeeq şifrenizi sıfırlayın", "Merhaba {name},", "Şifrenizi sıfırlamak istediniz. Bağlantı bir saat geçerlidir. Bu isteği siz yapmadıysanız bu e-postayı yok sayın.", "Yeni şifre belirle"),
+    },
+}
+
+
+def render(kind: str, lang: str, name: str, link: str) -> tuple[str, str, str]:
+    lang = lang if lang in ("ar", "en", "tr") else "en"
+    subject, hello, body, button = T[kind][lang]
+    hello = hello.format(name=name or "")
+    d = "rtl" if lang == "ar" else "ltr"
+    html = f"""<!doctype html><html dir="{d}"><body style="margin:0;background:#F3EDF8;font-family:Tahoma,Arial,sans-serif">
+<table width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:28px 12px">
+<table width="520" cellpadding="0" cellspacing="0" style="background:#fff;border-radius:16px;overflow:hidden">
+<tr><td style="background:#311B42;color:#fff;padding:18px 24px;font-size:20px;font-weight:bold">Tadqeeq · تدقيق</td></tr>
+<tr><td style="padding:24px;color:#14112B;font-size:15px;line-height:1.7" dir="{d}">
+<p style="margin:0 0 8px">{escape(hello)}</p><p style="margin:0 0 20px">{escape(body)}</p>
+<a href="{escape(link)}" style="display:inline-block;background:#E4F23A;color:#14112B;text-decoration:none;font-weight:bold;padding:12px 22px;border-radius:999px">{escape(button)}</a>
+<p style="margin:20px 0 0;font-size:12px;color:#5E5368;word-break:break-all" dir="ltr">{escape(link)}</p>
+</td></tr></table></td></tr></table></body></html>"""
+    text = f"{hello}\n\n{body}\n\n{link}\n"
+    return subject, text, html
+
+
+def send(to: str, subject: str, text: str, html: str | None = None) -> None:
+    msg = EmailMessage()
+    msg["From"], msg["To"], msg["Subject"] = settings.smtp_from, to, subject
+    msg.set_content(text)
+    if html:
+        msg.add_alternative(html, subtype="html")
+    if not settings.smtp_host:
+        log.warning("SMTP not configured; email to %s: %s\n%s", to, subject, text)
+        return
+    try:
+        if settings.smtp_tls == "ssl":
+            with smtplib.SMTP_SSL(settings.smtp_host, settings.smtp_port, context=ssl.create_default_context(), timeout=20) as s:
+                if settings.smtp_user:
+                    s.login(settings.smtp_user, settings.smtp_password)
+                s.send_message(msg)
+        else:
+            with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=20) as s:
+                if settings.smtp_tls == "starttls":
+                    s.starttls(context=ssl.create_default_context())
+                if settings.smtp_user:
+                    s.login(settings.smtp_user, settings.smtp_password)
+                s.send_message(msg)
+    except Exception:  # never fail the request because of email delivery
+        log.exception("email to %s failed", to)
+
+
+# tests read this list instead of a real mailbox
+outbox: list[dict] = []
+
+
+def send_template(kind: str, to: str, lang: str, name: str, link: str) -> None:
+    subject, text, html = render(kind, lang, name, link)
+    outbox.append({"to": to, "kind": kind, "link": link, "subject": subject})
+    del outbox[:-50]
+    send(to, subject, text, html)
