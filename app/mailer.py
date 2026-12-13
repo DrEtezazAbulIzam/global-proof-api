@@ -20,6 +20,11 @@ T = {
         "en": ("Reset your Global-Proof password", "Hello {name},", "You asked to reset your password. The link is valid for one hour. If this was not you, ignore this email.", "Set a new password"),
         "tr": ("Global-Proof şifrenizi sıfırlayın", "Merhaba {name},", "Şifrenizi sıfırlamak istediniz. Bağlantı bir saat geçerlidir. Bu isteği siz yapmadıysanız bu e-postayı yok sayın.", "Yeni şifre belirle"),
     },
+    "rejected": {
+        "ar": ("طلب الحساب في Global-Proof", "مرحباً {name}،", "نعتذر، لم توافق الإدارة على طلب فتح الحساب. وللاستفسار يمكن التواصل مع الدعم.", "التواصل مع الدعم"),
+        "en": ("Your Global-Proof account request", "Hello {name},", "We are sorry, the administration did not approve your account request. For questions, please contact support.", "Contact support"),
+        "tr": ("Global-Proof hesap talebiniz", "Merhaba {name},", "Üzgünüz, yönetim hesap talebinizi onaylamadı. Sorularınız için destekle iletişime geçebilirsiniz.", "Destekle iletişim"),
+    },
     "approved": {
         "ar": ("تفعيل الحساب في Global-Proof", "مرحباً {name}،", "وافقت الإدارة على الحساب، ويمكن الآن تسجيل الدخول واستخدام Global-Proof.", "تسجيل الدخول"),
         "en": ("Your Global-Proof account is active", "Hello {name},", "The administration has approved your account. You can now sign in and use Global-Proof.", "Sign in"),
@@ -38,7 +43,7 @@ def render(kind: str, lang: str, name: str, link: str) -> tuple[str, str, str]:
     subject, hello, body, button = T[kind][lang]
     hello = hello.format(name=name or "")
     d = "rtl" if lang == "ar" else "ltr"
-    html = f"""<!doctype html><html dir="{d}"><body style="margin:0;background:#F3EDF8;font-family:Tahoma,Arial,sans-serif">
+    html = f"""<!doctype html><html dir="{d}"><head><meta charset="utf-8"><link rel="stylesheet" href="{escape(settings.public_url)}/app/fonts/fonts.css"></head><body style="margin:0;background:#F3EDF8;font-family:Tajawal,Tahoma,Arial,sans-serif">
 <table width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:28px 12px">
 <table width="520" cellpadding="0" cellspacing="0" style="background:#fff;border-radius:16px;overflow:hidden">
 <tr><td style="background:#311B42;color:#fff;padding:16px 24px;font-size:20px;font-weight:bold" dir="ltr">

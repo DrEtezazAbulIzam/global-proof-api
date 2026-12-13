@@ -200,6 +200,7 @@ class SupportIn(BaseModel):
 
 class UserAdminIn(BaseModel):
     approved: bool | None = None   # let a new account in (when approval of new accounts is on)
+    reject: bool = False           # refuse a new account: it cannot sign in, its owner gets an email
     disabled: bool | None = None
     role: str | None = None
     restore: bool = False   # bring back an account the user deleted
@@ -331,12 +332,14 @@ def login(body: LoginIn, db: DB) -> dict:
     user = db.scalar(select(User).where(User.email == body.email.lower()))
     if not user or user.deleted_at or not check_password(user.password_hash, body.password):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "wrong_email_or_password")
+    if user.disabled and not user.approved:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "account_rejected")
     if user.disabled:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "account_disabled")
     if not user.email_verified:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "email_not_verified")
     if not user.approved:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "pending_approval")
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "account_rejected" if user.disabled else "pending_approval")
     active = db.scalars(select(Device).where(Device.user_id == user.id, Device.revoked.is_(False))
                         .order_by(Device.last_seen)).all()
     revoked = None
@@ -644,9 +647,17 @@ def admin_update_user(user_id: int, body: UserAdminIn, admin: ADMIN, db: DB) -> 
         u.role = body.role
     if body.restore:
         u.deleted_at = None
-    if body.approved is not None:
+    if body.reject:
+        u.approved = False
+        u.disabled = True
+        for d in u.devices:
+            d.revoked = True
+        mailer.send_template("rejected", u.email, u.language, u.name, f"{settings.public_url}/app/#/support")
+    elif body.approved is not None:
         was = u.approved
         u.approved = body.approved
+        if body.approved:
+            u.disabled = False
         if not body.approved:
             for d in u.devices:
                 d.revoked = True

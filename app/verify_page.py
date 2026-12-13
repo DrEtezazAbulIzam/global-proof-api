@@ -37,8 +37,11 @@ T = {
 def verify_html(reference: str, r: dict | None, lang: str, public_url: str) -> str:
     t = T.get(lang, T["ar"])
     d = "rtl" if lang == "ar" else "ltr"
-    switch = "".join(f'<a href="?lang={code}"{" class=on" if code == lang else ""}>{name}</a>'
-                        for code, name in (("ar", "العربية"), ("en", "English"), ("tr", "Türkçe")))
+    names = {"ar": "العربية", "en": "English", "tr": "Türkçe"}
+    flag = lambda c: f'<img class="flag" src="/app/flags/{c}.svg" alt="" width="22" height="15">'
+    items = "".join(f'<a href="?lang={code}" lang="{code}"{" class=on" if code == lang else ""}>{flag(code)}{name}</a>' for code, name in names.items())
+    switch = (f'<details class="lng"><summary>'
+              f'{flag(lang if lang in names else "ar")}<span>{names.get(lang, "العربية")}</span><i>▾</i></summary><div>{items}</div></details>')
     if not r:
         status_html = f'<div class="st bad">✕ {t["missing"]}</div>'
         body = f'<p class="muted">{t["ref"]}: <b dir="ltr">{escape(reference)}</b></p>'
@@ -57,6 +60,7 @@ def verify_html(reference: str, r: dict | None, lang: str, public_url: str) -> s
 <p class="muted small">{t["fp"]}: <code dir="ltr">{escape(r["file_sha256"])}</code></p></div>
 <script>
 const expected = {r["file_sha256"]!r};
+document.addEventListener('click', (e) => {{ document.querySelectorAll('details.lng[open]').forEach((d) => {{ if (!d.contains(e.target)) d.removeAttribute('open'); }}); }});
 document.getElementById('f').addEventListener('change', async (e) => {{
   const f = e.target.files[0]; if (!f) return;
   const h = await crypto.subtle.digest('SHA-256', await f.arrayBuffer());
@@ -73,7 +77,12 @@ document.getElementById('f').addEventListener('change', async (e) => {{
 <style>
 body{{margin:0;background:#F3EDF8;color:#14112B;font-family:Tajawal,"Segoe UI",Tahoma,system-ui,sans-serif;line-height:1.75}}
 header{{background:linear-gradient(120deg,#1D0F29,#311B42 45%,#703E98);border-bottom:3px solid #E4F23A;color:#fff;padding:12px 16px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}}
-header img{{width:34px;height:34px;border-radius:8px}} header b{{font-size:19px}} header .sw{{margin-inline-start:auto;display:flex;gap:6px;background:rgba(255,255,255,.1);padding:4px;border-radius:999px}}
+header img{{width:34px;height:34px;border-radius:8px}} header b{{font-size:19px}} header .sw{{margin-inline-start:auto}}
+.lng{{position:relative}} .lng summary{{list-style:none;cursor:pointer;display:flex;align-items:center;gap:6px;padding:7px 12px;border-radius:999px;background:rgba(255,255,255,.12);font-weight:700;font-size:14px;min-height:40px}}
+.lng summary::-webkit-details-marker{{display:none}} .lng i{{font-style:normal;font-size:11px;opacity:.8}}
+.lng>div{{position:absolute;inset-inline-end:0;top:calc(100% + 6px);background:#fff;border-radius:14px;box-shadow:0 14px 34px -12px rgba(20,17,43,.45);padding:6px;min-width:150px;z-index:5}}
+.flag{{width:22px;height:15px;border-radius:3px;object-fit:cover;box-shadow:0 0 0 1px rgba(0,0,0,.15);flex-shrink:0;border-radius:3px}}
+.lng>div a{{display:flex;gap:10px;color:#14112B;padding:8px 12px;border-radius:10px;font-size:15px;font-weight:500;min-height:auto}} .lng>div a.on{{background:#E4F23A;font-weight:700}} .lng>div a:hover{{background:#F3EDF8}}
 header a{{color:#fff;text-decoration:none;font-size:15px;font-weight:700;padding:8px 14px;border-radius:999px;min-height:40px;display:inline-flex;align-items:center}} header a.on{{background:#E4F23A;color:#14112B}}
 main{{max-width:640px;margin:24px auto;background:#fff;border-radius:18px;padding:24px}}
 h1{{font-size:22px;margin:0 0 14px}} h2{{font-size:16px;margin:0 0 10px}}

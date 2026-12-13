@@ -319,3 +319,20 @@ def test_account_approval(c):
     assert mailer.outbox[-1]["kind"] == "approved" and mailer.outbox[-1]["to"] == "wait@example.com"
     assert login().status_code == 200
     c.put("/admin/settings/accounts", json={"approval": False}, headers=auth(admin))
+
+
+def test_account_reject(c):
+    from app import mailer
+    admin = c.post("/auth/login", json={"email": "admin@example.com", "password": "correct horse 1",
+                                         "device_name": "Chrome", "platform": "web"}).json()
+    c.put("/admin/settings/accounts", json={"approval": True}, headers=auth(admin))
+    c.post("/auth/register", json={"email": "no@example.com", "password": "correct horse 1", "name": "No", "language": "en"})
+    c.post("/auth/verify-email", json={"token": token_from("verify", "no@example.com")})
+    uid = c.get("/admin/users?q=no@", headers=auth(admin)).json()[0]["id"]
+    c.patch(f"/admin/users/{uid}", json={"reject": True}, headers=auth(admin))
+    assert mailer.outbox[-1]["kind"] == "rejected"
+    login = lambda: c.post("/auth/login", json={"email": "no@example.com", "password": "correct horse 1", "device_name": "x", "platform": "web"})
+    assert login().json()["detail"] == "account_rejected"
+    c.patch(f"/admin/users/{uid}", json={"approved": True}, headers=auth(admin))   # change of mind
+    assert login().status_code == 200
+    c.put("/admin/settings/accounts", json={"approval": False}, headers=auth(admin))
