@@ -269,3 +269,17 @@ def test_delete_account_keeps_data(c):
     uid = c.get("/admin/users?q=leaver", headers=auth(admin)).json()[0]["id"]
     c.patch(f"/admin/users/{uid}", json={"restore": True}, headers=auth(admin))
     assert c.get("/admin/users?q=leaver", headers=auth(admin)).json()[0]["deleted_at"] is None
+
+
+def test_report_prefs_and_gp_reference(c):
+    tok = signup(c, "prefs@example.com")
+    assert c.get("/me", headers=auth(tok)).json()["report_prefs"] is None
+    prefs = {"template": "academic", "display_name": "Dr. Ahmad Ghazal\nM.D, PhD, FACS",
+             "letterhead": {"logo": "data:image/png;base64,iVBORw0KGgo=", "name": "University of Aleppo", "name2": "جامعة حلب",
+                            "unit": "Faculty of Medicine"}}
+    me = c.patch("/me", json={"report_prefs": prefs}, headers=auth(tok)).json()
+    assert me["report_prefs"]["letterhead"]["name2"] == "جامعة حلب" and me["report_prefs"]["display_name"].startswith("Dr.")
+    bad = {**prefs, "letterhead": {**prefs["letterhead"], "logo": "javascript:alert(1)"}}
+    assert c.patch("/me", json={"report_prefs": bad}, headers=auth(tok)).status_code == 400
+    assert c.patch("/me", json={"report_prefs": {**prefs, "template": "other"}}, headers=auth(tok)).status_code == 422
+    assert c.post("/reports", json={**REPORT, "reference": "GP-20261213-0000FFFF"}, headers=auth(tok)).status_code == 201

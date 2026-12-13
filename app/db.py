@@ -30,6 +30,8 @@ class User(Base):
     # reviewer's own quality-score settings (weights, per, pass score); None = platform default
     scoring: Mapped[dict | None] = mapped_column(JSON, nullable=True, default=None)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    # report settings: letterhead (logo, institution names), name shown on reports, default template
+    report_prefs: Mapped[dict | None] = mapped_column(JSON, nullable=True, default=None)
     # set when the user deletes the account: sign-in stops, but nothing is erased
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, default=None)
     devices: Mapped[list["Device"]] = relationship(back_populates="user", cascade="all, delete-orphan")
@@ -145,7 +147,8 @@ SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
 
 # columns added after the first release: (table, column, SQL type)
 ADDED_COLUMNS = [("users", "signature", "TEXT"), ("users", "scoring", "JSON"), ("reports", "scoring", "JSON"),
-                 ("users", "deleted_at", "TIMESTAMP WITH TIME ZONE")]
+                 ("users", "deleted_at", "TIMESTAMP WITH TIME ZONE"),
+                 ("users", "report_prefs", "JSON")]
 
 
 def init_db() -> None:

@@ -33,7 +33,7 @@ DB = Annotated[Session, Depends(get_db)]
 ME = Annotated[User, Depends(current_user)]
 ADMIN = Annotated[User, Depends(admin_user)]
 LANGS = ("ar", "en", "tr")
-REF_RE = re.compile(r"^TQ-\d{8}-[0-9A-F]{8}$")
+REF_RE = re.compile(r"^(TQ|GP)-\d{8}-[0-9A-F]{8}$")
 
 login_limit = RateLimit(10, 300)
 mail_limit = RateLimit(5, 900)
@@ -121,6 +121,19 @@ def platform_scoring(db: Session) -> dict:
             "passScore": v.get("passScore", SPEC_SCORING["passScore"]), "allow_user": v.get("allow_user", True)}
 
 
+class Letterhead(BaseModel):
+    logo: str | None = Field(default=None, max_length=400_000)   # data URL; None = the default logo
+    name: str = Field(default="", max_length=160)                 # institution, first line
+    name2: str = Field(default="", max_length=160)                # second line (e.g. Arabic name)
+    unit: str = Field(default="", max_length=200)                 # faculty / department line
+
+
+class ReportPrefsIn(BaseModel):
+    template: str = Field(default="academic", pattern="^(academic|standard)$")
+    letterhead: Letterhead | None = None                          # None = the default letterhead
+    display_name: str = Field(default="", max_length=300)         # name shown on reports (may be several lines)
+
+
 class ProfileIn(BaseModel):
     name: str | None = Field(default=None, max_length=120)
     language: str | None = None
@@ -129,6 +142,7 @@ class ProfileIn(BaseModel):
     # own score settings; send "reset": true to go back to the platform default
     scoring: ScoringIn | None = None
     scoring_reset: bool = False
+    report_prefs: ReportPrefsIn | None = None
 
 
 class PasswordIn(BaseModel):
@@ -177,7 +191,7 @@ class TicketAdminIn(BaseModel):
 def user_out(u: User) -> dict:
     return {"id": u.id, "email": u.email, "name": u.name, "role": u.role, "language": u.language,
             "email_verified": u.email_verified, "created_at": u.created_at.isoformat(),
-            "signature": u.signature, "scoring": u.scoring}
+            "signature": u.signature, "scoring": u.scoring, "report_prefs": u.report_prefs}
 
 
 def device_out(d: Device, current: int | None = None) -> dict:
@@ -364,6 +378,11 @@ def update_me(body: ProfileIn, user: ME, db: DB) -> dict:
         if body.signature and not SIGNATURE_RE.match(body.signature):
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "bad_signature")
         user.signature = body.signature or None
+    if body.report_prefs is not None:
+        lh = body.report_prefs.letterhead
+        if lh and lh.logo and not SIGNATURE_RE.match(lh.logo):
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "bad_signature")
+        user.report_prefs = body.report_prefs.model_dump()
     if body.scoring_reset:
         if user.scoring is not None:
             db.add(ScoringChange(user_id=user.id, actor_id=user.id, action="reset", value=None))
