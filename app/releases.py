@@ -24,8 +24,9 @@ PROJECT_DIR = Path(__file__).resolve().parents[1] / "releases"
 
 
 def _dir() -> Path:
-    """The releases folder; if the configured one cannot be created (no permission), the project's releases/."""
-    for d in (Path(settings.releases_dir), PROJECT_DIR):
+    """The releases folder; if the configured one cannot be created (no permission), the project's releases/,
+    then a folder in the home of the user that runs the API."""
+    for d in (Path(settings.releases_dir), PROJECT_DIR, Path.home() / "global-proof-releases"):
         try:
             d.mkdir(parents=True, exist_ok=True)
             if os.access(d, os.W_OK):
