@@ -182,7 +182,8 @@ def test_my_statistics(c):
     base = {**REPORT, "file_sha256": "b" * 64}
     c.post("/reports", json={**base, "reference": "TQ-20261201-0000AAAA", "report_date": "2026-12-01",
                              "counts": {"1": {"minor": 10, "major": 2}, "2": {"minor": 3}}, "score": 80, "passed": True,
-                             "check_seconds": 40, "server_seconds": 120, "check_platform": "android"}, headers=auth(tok))
+                             "check_seconds": 40, "server_seconds": 120, "check_platform": "android",
+                             "feedback": {"spelling": [10, 2], "consistency": [5, 4]}}, headers=auth(tok))
     c.post("/reports", json={**base, "reference": "TQ-20261110-0000BBBB", "report_date": "2026-11-10",
                              "counts": {"1": {"minor": 4}}, "score": 60, "passed": False}, headers=auth(tok))
     st = c.get("/me/stats", headers=auth(tok)).json()
@@ -192,6 +193,7 @@ def test_my_statistics(c):
     ck = st["check"]  # how long checks took (only reports that recorded it)
     assert ck["count"] == 1 and ck["avg_seconds"] == 40 and ck["server_avg_seconds"] == 120
     assert ck["by_platform"] == {"android": {"count": 1, "avg_seconds": 40}}
+    assert st["feedback"] == {"spelling": {"found": 10, "dismissed": 2}, "consistency": {"found": 5, "dismissed": 4}}
     c.delete("/reports/TQ-20261110-0000BBBB", headers=auth(tok))  # withdrawn reports do not count
     assert c.get("/me/stats", headers=auth(tok)).json()["reports"] == 1
 

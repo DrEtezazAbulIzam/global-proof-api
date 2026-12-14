@@ -90,6 +90,8 @@ class Report(Base):
     check_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True, default=None)
     server_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True, default=None)
     check_platform: Mapped[str | None] = mapped_column(String(20), nullable=True, default=None)
+    # per error type: [found, marked "not an error" by the reviewer] — measures how often each type is wrong
+    feedback: Mapped[dict | None] = mapped_column(JSON, nullable=True, default=None)
 
 
 class Ticket(Base):
@@ -156,7 +158,7 @@ ADDED_COLUMNS = [("users", "signature", "TEXT"), ("users", "scoring", "JSON"), (
                  ("users", "deleted_at", "TIMESTAMP WITH TIME ZONE"),
                  ("users", "report_prefs", "JSON"), ("users", "approved", "BOOLEAN DEFAULT TRUE"),
                  ("reports", "check_seconds", "INTEGER"), ("reports", "server_seconds", "INTEGER"),
-                 ("reports", "check_platform", "VARCHAR(20)")]
+                 ("reports", "check_platform", "VARCHAR(20)"), ("reports", "feedback", "JSON")]
 
 
 def init_db() -> None:

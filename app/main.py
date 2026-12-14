@@ -219,6 +219,7 @@ class ReportIn(BaseModel):
     check_seconds: int | None = Field(None, ge=0, le=86400)
     server_seconds: int | None = Field(None, ge=0, le=86400)
     check_platform: str | None = Field(None, max_length=20, pattern=r"^[a-z]+$")
+    feedback: dict[str, list[int]] | None = None
 
 
 class SupportIn(BaseModel):
@@ -580,7 +581,17 @@ def summarize_reports(rows: list[Report]) -> dict:
         bp["seconds"] += r.check_seconds
     for bp in check["by_platform"].values():
         bp["avg_seconds"] = round(bp.pop("seconds") / bp["count"])
+    # how often reviewers mark each error type "not an error" (the app's own precision, from real use)
+    feedback: dict[str, dict] = {}
+    for r in rows:
+        for kind, pair in (r.feedback or {}).items():
+            if not isinstance(pair, list) or len(pair) != 2:
+                continue
+            f = feedback.setdefault(str(kind)[:40], {"found": 0, "dismissed": 0})
+            f["found"] += max(0, int(pair[0]))
+            f["dismissed"] += max(0, min(int(pair[1]), int(pair[0])))
     return {
+        "feedback": feedback,
         "check": check,
         "reports": len(rows), "pages": sum(r.pages for r in rows), "words": words, "errors": errors,
         "per_1000": round(errors * 1000 / words, 1) if words else 0,
