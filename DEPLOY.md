@@ -137,5 +137,5 @@ and an "Update now" dialog, and the new version installs over the old one.
 2. Nginx: the `location = /api/app-release` block in `deploy/nginx/global-proof.conf` allows the large upload
    (300 MB). Copy it into the server's Nginx config if you keep your own, then `nginx -t && systemctl reload nginx`.
    With Cloudflare in front, uploads up to 100 MB pass on the free plan (the APK is far smaller).
-3. The files are kept in this project's `releases/` folder (last 3 builds, not in Git).
+3. The files are kept in this project's `releases/` folder (only the latest version, about 30 MB; the older one is deleted automatically; not in Git).
 Check: `curl https://global-proof.elcdt.com/api/app/latest` shows the latest version after a build.

@@ -17,7 +17,7 @@ from .config import settings
 
 router = APIRouter()
 MAX_BYTES = 300 * 1024 * 1024
-KEEP = 3
+KEEP = 1  # only the latest version is kept: the server never fills up with old APKs
 
 
 def _dir() -> Path:
@@ -62,7 +62,7 @@ async def upload_release(request: Request, version_code: int = Query(ge=1), vers
             "published_at": datetime.now(timezone.utc).isoformat()}
     (d / "latest.json.part").write_text(json.dumps(info))
     os.replace(d / "latest.json.part", d / "latest.json")
-    # keep the last few builds only
+    # delete the older version as soon as a new one arrives
     apks = sorted(d.glob("global-proof-*.apk"), key=lambda p: int(p.stem.rsplit("-", 1)[-1]))
     for old in apks[:-KEEP]:
         old.unlink(missing_ok=True)
