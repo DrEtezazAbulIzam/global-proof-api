@@ -407,7 +407,7 @@ def test_admin_creates_user(c):
     set_admin("admin@example.com", "correct horse 1")
     admin = c.post("/auth/login", json={"email": "admin@example.com", "password": "correct horse 1", "device_name": "x", "platform": "web"}).json()
     body = {"name": "Dr. Lina", "email": "Lina@Example.com", "mode": "password", "password": "given by admin 1", "role": "user", "language": "en"}
-    user = signup(c, "plain@example.com")
+    user = signup(c, "not-admin-session@example.com")
     assert c.post("/admin/users", json=body, headers=auth(user)).status_code == 403
     r = c.post("/admin/users", json=body, headers=auth(admin))
     assert r.status_code == 201 and r.json()["email"] == "lina@example.com"
@@ -457,3 +457,17 @@ def test_app_releases(c, tmp_path):
         assert c.put("/app-release?version_code=20&version_name=1.0.20", content=apk, headers=h).json()["version_code"] == 22  # older: ignored
     finally:
         object.__setattr__(main.settings, "app_upload_token", old[0]); object.__setattr__(main.settings, "releases_dir", old[1])
+
+
+def test_admin_app_session(c):
+    from app.admin import set_admin
+    set_admin("sessadmin@example.com", "correct horse 1")
+    tok = c.post("/auth/login", json={"email": "sessadmin@example.com", "password": "correct horse 1", "device_name": "x", "platform": "web"}).json()
+    r = c.post("/admin/app-session", headers=auth(tok))
+    assert r.status_code == 200 and r.json()["user"]["role"] == "admin"
+    assert c.get("/me", headers=auth(r.json())).status_code == 200
+    # one device for it, reused
+    c.post("/admin/app-session", headers=auth(tok))
+    devs = c.get("/devices", headers=auth(tok)).json()
+    assert sum(1 for d in devs if d["platform"] == "dashboard") == 1
+    assert c.post("/admin/app-session").status_code == 401

@@ -723,6 +723,19 @@ def admin_impersonate(user_id: int, admin: ADMIN, db: DB) -> dict:
     return pair
 
 
+@app.post("/admin/app-session")
+def admin_app_session(admin: ADMIN, db: DB) -> dict:
+    """The administrator's own app session for checking files inside the dashboard (listed in their devices)."""
+    dev = db.scalar(select(Device).where(Device.user_id == admin.id, Device.platform == "dashboard", Device.revoked.is_(False)))
+    if not dev:
+        dev = Device(user_id=admin.id, name="Dashboard · file checking", platform="dashboard", refresh_hash="", expires_at=now())
+        db.add(dev)
+        db.flush()
+    pair = session_pair(db, admin, dev)
+    db.commit()
+    return pair
+
+
 @app.get("/admin/users")
 def admin_users(_: ADMIN, db: DB, q: str = "", limit: int = Query(100, le=500)) -> list[dict]:
     stmt = select(User)
