@@ -1,6 +1,6 @@
 # Global-Proof — deployment guide (for the server admin)
 
-Server: Hostinger KVM 8 · Domains: **https://global-proof.elcdt.com** (site, app, API) and **https://admin.global-proof.elcdt.com** (administration)
+Server: Hostinger KVM 8 · Domains: **https://global-proof.elcdt.com** (site, app, API) and **https://global-proof-admin.elcdt.com** (administration)
 
 Three repositories run on the server, each as **its own Docker container(s)**:
 
@@ -16,8 +16,8 @@ The server's own Nginx receives both domains and forwards them to the right cont
 Steps 1 and 2 are done **once**.
 
 ## Step 1 — DNS (once)
-Add two **A records** → the server's IP (in the DNS of `elcdt.com`): `global-proof` and `admin.global-proof`.
-Check: `dig +short global-proof.elcdt.com` and `dig +short admin.global-proof.elcdt.com` return the server IP.
+Add two **A records** → the server's IP (in the DNS of `elcdt.com`): `global-proof` and `global-proof-admin` (one level only: the free Cloudflare certificate covers `*.elcdt.com`, not `*.global-proof.elcdt.com`).
+Check: `dig +short global-proof.elcdt.com` and `dig +short global-proof-admin.elcdt.com` return the server IP.
 
 ## Step 2 — Nginx + HTTPS on the server (once)
 ```bash
@@ -25,7 +25,7 @@ sudo apt install -y nginx certbot python3-certbot-nginx
 sudo cp deploy/nginx/global-proof.conf /etc/nginx/sites-available/global-proof.conf
 sudo ln -s /etc/nginx/sites-available/global-proof.conf /etc/nginx/sites-enabled/
 sudo nginx -t && sudo systemctl reload nginx
-sudo certbot --nginx -d global-proof.elcdt.com -d admin.global-proof.elcdt.com
+sudo certbot --nginx -d global-proof.elcdt.com -d global-proof-admin.elcdt.com
 ```
 (If the server already uses another reverse proxy, the only rules needed are in
 `deploy/nginx/global-proof.conf`: on both domains `/api/` → `127.0.0.1:8000/` (prefix removed);
@@ -35,7 +35,7 @@ main domain `/verify/` → `127.0.0.1:8000`, everything else → `127.0.0.1:8081
 - **global-proof-web:** follow its `DEPLOY.md` (clone **with** `--recurse-submodules`, then `docker compose up -d --build`).
   Then open https://global-proof.elcdt.com — the site in Arabic (`/`), English (`/en/`) and Turkish (`/tr/`); the app is at `/app/`.
 - **global-proof-dashboard:** follow its `DEPLOY.md` (clone, `docker compose up -d --build`).
-  Then open https://admin.global-proof.elcdt.com and sign in with the `ADMIN_EMAIL` account.
+  Then open https://global-proof-admin.elcdt.com and sign in with the `ADMIN_EMAIL` account.
 
 ## Step 4 — this repo (API + database)
 ```bash
