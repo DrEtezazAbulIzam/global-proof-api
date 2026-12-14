@@ -14,7 +14,7 @@ services:
     ports:
       - "127.0.0.1:8000:8000"   # the server's Nginx forwards /api/ and /verify/ here
     volumes:
-      - ./releases:/releases    # Android app updates (APK files uploaded by the GitHub build)
+      - global-proof-releases:/releases    # Android app updates (only the latest APK is kept, ~30 MB)
 
   # levels 3-4: processes jobs one at a time with the local model
   worker:
@@ -88,5 +88,6 @@ services:
 # the AI model is a file inside this project: models/model.gguf (not in Git)
 # the database keeps a fixed name: /var/lib/docker/volumes/global-proof-db/_data
 volumes:
+  global-proof-releases:
   global-proof-db:
     name: global-proof-db
