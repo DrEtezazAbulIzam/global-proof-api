@@ -1,5 +1,6 @@
 """Settings, read from environment variables (see .env.example)."""
 import os
+from pathlib import Path
 import secrets
 
 
@@ -30,7 +31,7 @@ class Settings:
     admin_password = _env("ADMIN_PASSWORD")
     # Android updates: the build on GitHub sends each new signed APK here with this token
     app_upload_token = _env("APP_UPLOAD_TOKEN")
-    releases_dir = _env("RELEASES_DIR", "/releases")   # creates the administrator account on start if it does not exist
+    releases_dir = _env("RELEASES_DIR", str(Path(__file__).resolve().parents[1] / "releases"))   # Android updates: the project's releases/ folder   # creates the administrator account on start if it does not exist
     # set RATE_LIMIT=0 only in tests
     rate_limit = _env("RATE_LIMIT", "1") != "0"
     cors_origins = [o.strip() for o in _env("CORS_ORIGINS", "https://global-proof.elcdt.com,https://localhost,capacitor://localhost,http://localhost").split(",") if o.strip()]

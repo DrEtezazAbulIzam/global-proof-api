@@ -20,10 +20,19 @@ MAX_BYTES = 300 * 1024 * 1024
 KEEP = 1  # only the latest version is kept: the server never fills up with old APKs
 
 
+PROJECT_DIR = Path(__file__).resolve().parents[1] / "releases"
+
+
 def _dir() -> Path:
-    d = Path(settings.releases_dir)
-    d.mkdir(parents=True, exist_ok=True)
-    return d
+    """The releases folder; if the configured one cannot be created (no permission), the project's releases/."""
+    for d in (Path(settings.releases_dir), PROJECT_DIR):
+        try:
+            d.mkdir(parents=True, exist_ok=True)
+            if os.access(d, os.W_OK):
+                return d
+        except OSError:
+            continue
+    raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "releases_folder_not_writable")
 
 
 def _latest() -> dict | None:
