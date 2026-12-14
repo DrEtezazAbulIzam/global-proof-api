@@ -20,6 +20,7 @@ deploy/       Docker Compose, Nginx, HTTPS, and setup notes for the server admin
 | AI model | `models/model.gguf` in this project ([download](https://huggingface.co/bartowski/Qwen2.5-7B-Instruct-GGUF/resolve/main/Qwen2.5-7B-Instruct-Q4_K_M.gguf), or automatic on first start) |
 | settings | `.env` (copy of `.env.example`) |
 | email | Gmail `etezazizam44@gmail.com`: only `SMTP_PASSWORD` (Google App password from the owner) is left to fill — see DEPLOY.md, Step 5 |
+| administrator | `docker compose exec api python -m app.admin` (asks for e-mail and password; no sign-up) |
 | sites | `global-proof.elcdt.com` (site + `/app`), `global-proof-admin.elcdt.com` (dashboard) |
 
 ## Privacy

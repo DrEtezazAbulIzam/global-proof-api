@@ -47,11 +47,18 @@ docker compose up -d --build
 curl http://127.0.0.1:8000/health     # -> {"ok":true}
 ```
 - The database lives in the Docker volume `global-proof-db` (kept across updates).
-- **Administrator account:** put the owner's email in `ADMIN_EMAIL` in `.env`. There is no default password:
-  the owner creates the account herself at `https://global-proof.elcdt.com/app/#/signup` with that email and a
-  password of her choice, confirms the email, then signs in at `https://global-proof-admin.elcdt.com`.
-  The account with `ADMIN_EMAIL` is made administrator on every start, even if it was created earlier.
-  More administrators can be added from the dashboard (Users → make administrator).
+- **Administrator account** (there is no sign-up for the administrator, in the app or the dashboard):
+  1. Put the owner's e-mail in `ADMIN_EMAIL` in `.env`, then `docker compose up -d`.
+  2. Create the account on the server:
+     ```
+     docker compose exec api python -m app.admin
+     ```
+     It asks for the e-mail (Enter = `ADMIN_EMAIL`), a name and the password (typed twice, not shown, at least
+     10 characters). The account is ready at once: no confirmation e-mail, no approval.
+  3. Give the owner the password privately (or let her type it herself on the server). She signs in at
+     `https://global-proof-admin.elcdt.com`. To change the password later, run the same command again.
+  - The app refuses sign-up with `ADMIN_EMAIL`. More administrators can be added from the dashboard
+    (Users → make administrator).
 - Existing databases are updated automatically on start (new columns are added; nothing is removed).
 - API documentation: https://global-proof.elcdt.com/api/docs
 - The first start also **downloads the AI model for levels 3-4 (about 4.7 GB)** into the volume

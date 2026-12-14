@@ -137,7 +137,10 @@ def test_support_and_admin(c):
     assert c.post("/support", json={"name": "Anon", "email": "x@example.com", "subject": "Q", "message": "?"}).status_code == 201
     assert c.get("/support/mine", headers=auth(user)).json()[0]["subject"] == "Help"
     assert c.get("/admin/stats", headers=auth(user)).status_code == 403
-    admin = signup(c, "admin@example.com")
+    from app.admin import set_admin
+    set_admin("admin@example.com", "correct horse 1")   # the administrator is created on the server
+    admin = c.post("/auth/login", json={"email": "admin@example.com", "password": "correct horse 1",
+                                         "device_name": "Chrome", "platform": "web"}).json()
     stats = c.get("/admin/stats", headers=auth(admin)).json()
     assert stats["open_tickets"] == 2 and stats["users"] >= 7
     tickets = c.get("/admin/tickets?status=open", headers=auth(admin)).json()
@@ -361,15 +364,18 @@ def test_contact_settings(c):
     assert c.get("/settings/contact").json()["email"] == "help@example.org"
 
 
-def test_admin_email_promoted_on_start(c):
+def test_admin_created_on_server_only(c):
+    from app.admin import set_admin
     from app import main
-    from app.db import SessionLocal, User
-    signup(c, "late-admin@example.com")
     old = main.settings.admin_email
     try:
-        object.__setattr__(main.settings, "admin_email", "late-admin@example.com")
-        main.ensure_admin()
-        with SessionLocal() as db:
-            assert db.query(User).filter_by(email="late-admin@example.com").one().role == "admin"
+        object.__setattr__(main.settings, "admin_email", "boss@example.com")
+        r = c.post("/auth/register", json={"email": "boss@example.com", "password": "correct horse 1", "name": "x", "language": "ar"})
+        assert r.status_code == 409                      # no sign-up for the administrator
+        assert set_admin("boss@example.com", "very strong pw 1", "Boss") == "created"
+        t = c.post("/auth/login", json={"email": "boss@example.com", "password": "very strong pw 1", "device_name": "x", "platform": "web"})
+        assert t.status_code == 200 and c.get("/me", headers=auth(t.json())).json()["role"] == "admin"
+        assert set_admin("boss@example.com", "another pw 123") == "updated"
+        assert c.post("/auth/login", json={"email": "boss@example.com", "password": "very strong pw 1", "device_name": "x", "platform": "web"}).status_code == 401
     finally:
         object.__setattr__(main.settings, "admin_email", old)

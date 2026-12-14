@@ -47,7 +47,8 @@ def _startup() -> None:
 
 
 def ensure_admin() -> None:
-    """The account with ADMIN_EMAIL is always an administrator, even if it registered before the setting."""
+    """The ADMIN_EMAIL account, if it exists, is always an administrator. It is created on the server with
+    `python -m app.admin` (there is no sign-up for the administrator)."""
     if not settings.admin_email:
         return
     from .db import SessionLocal
@@ -314,8 +315,11 @@ def register(body: RegisterIn, db: DB) -> dict:
         return {"ok": True, "approval": not existing.approved}
     if existing:
         raise HTTPException(status.HTTP_409_CONFLICT, "email_taken")
-    role = "admin" if settings.admin_email and email == settings.admin_email else "user"
-    approval = platform_accounts(db)["approval"] and role != "admin"
+    if settings.admin_email and email == settings.admin_email and not existing:
+        # the administrator account is created on the server only (python -m app.admin)
+        raise HTTPException(status.HTTP_409_CONFLICT, "email_taken")
+    role = "user"
+    approval = platform_accounts(db)["approval"]
     user = User(email=email, name=body.name.strip(), password_hash=hash_password(body.password), role=role,
                 language=body.language if body.language in LANGS else "ar", approved=not approval)
     db.add(user)
