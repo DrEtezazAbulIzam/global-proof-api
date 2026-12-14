@@ -94,6 +94,21 @@ class Report(Base):
     feedback: Mapped[dict | None] = mapped_column(JSON, nullable=True, default=None)
 
 
+class Check(Base):
+    """One finished check of a file (counts and times only, never the document or its name)."""
+    __tablename__ = "checks"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    uid: Mapped[str] = mapped_column(String(40), index=True)  # chosen by the app, so the server part can update it
+    pages: Mapped[int] = mapped_column(Integer)
+    words: Mapped[int] = mapped_column(Integer)
+    counts: Mapped[dict] = mapped_column(JSON)  # {level: {severity: n}}
+    check_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True, default=None)
+    server_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True, default=None)
+    platform: Mapped[str | None] = mapped_column(String(20), nullable=True, default=None)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
 class Ticket(Base):
     __tablename__ = "tickets"
     id: Mapped[int] = mapped_column(primary_key=True)

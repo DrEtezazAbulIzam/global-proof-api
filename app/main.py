@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 
 from . import mailer
 from .config import settings
-from .db import Device, EmailToken, Report, ScoringChange, Setting, Ticket, User, get_db, init_db, now
+from .db import Check, Device, EmailToken, Report, ScoringChange, Setting, Ticket, User, get_db, init_db, now
 from .security import (RateLimit, access_token, admin_user, check_password, current_user, hash_password, new_token,
                        optional_user, sha256)
 from .style import router as style_router
@@ -220,6 +220,16 @@ class ReportIn(BaseModel):
     server_seconds: int | None = Field(None, ge=0, le=86400)
     check_platform: str | None = Field(None, max_length=20, pattern=r"^[a-z]+$")
     feedback: dict[str, list[int]] | None = None
+
+
+class CheckIn(BaseModel):
+    uid: str = Field(min_length=8, max_length=40, pattern=r"^[A-Za-z0-9_-]+$")
+    pages: int = Field(ge=0, le=100000)
+    words: int = Field(ge=0, le=100000000)
+    counts: dict[str, dict[str, int]]
+    check_seconds: int | None = Field(None, ge=0, le=86400)
+    server_seconds: int | None = Field(None, ge=0, le=86400)
+    platform: str | None = Field(None, max_length=20, pattern=r"^[a-z]+$")
 
 
 class SupportIn(BaseModel):
@@ -541,8 +551,44 @@ def my_reports(user: ME, db: DB, limit: int = Query(50, le=200), offset: int = 0
     return {"total": total, "items": [report_out(r) for r in rows]}
 
 
-def summarize_reports(rows: list[Report]) -> dict:
-    """Totals over a set of reports (withdrawn ones excluded): used for a user's own statistics."""
+def summarize_checks(checks: list[Check]) -> dict:
+    """Every file checked, whether or not a report was issued for it."""
+    by_level: dict[str, int] = {}
+    by_severity: dict[str, int] = {}
+    for k in checks:
+        for lv, sev in (k.counts or {}).items():
+            for name, n in (sev or {}).items():
+                by_level[str(lv)] = by_level.get(str(lv), 0) + int(n)
+                by_severity[name] = by_severity.get(name, 0) + int(n)
+    return {"count": len(checks), "pages": sum(k.pages for k in checks), "words": sum(k.words for k in checks),
+            "errors": sum(by_level.values()), "by_level": by_level, "by_severity": by_severity}
+
+
+def check_times(items: list[tuple[int, int | None, int | None, str | None]]) -> dict:
+    """(pages, device seconds, server seconds, platform) per check -> averages, fastest, slowest, by device."""
+    timed = [t for t in items if t[1] is not None]
+    served = [t[2] for t in items if t[2] is not None]
+    t_pages = sum(t[0] for t in timed)
+    out = {
+        "count": len(timed),
+        "avg_seconds": round(sum(t[1] for t in timed) / len(timed)) if timed else None,
+        "per_page_seconds": round(sum(t[1] for t in timed) / t_pages, 1) if t_pages else None,
+        "fastest": min((t[1] for t in timed), default=None),
+        "slowest": max((t[1] for t in timed), default=None),
+        "server_avg_seconds": round(sum(served) / len(served)) if served else None,
+        "by_platform": {},
+    }
+    for t in timed:
+        bp = out["by_platform"].setdefault(t[3] or "web", {"count": 0, "seconds": 0})
+        bp["count"] += 1
+        bp["seconds"] += t[1]
+    for bp in out["by_platform"].values():
+        bp["avg_seconds"] = round(bp.pop("seconds") / bp["count"])
+    return out
+
+
+def summarize_reports(rows: list[Report], checks: list[Check] | None = None) -> dict:
+    """Totals over a set of reports (withdrawn ones excluded) and over every file checked."""
     rows = [r for r in rows if not r.revoked]
     by_level: dict[str, int] = {}
     by_severity: dict[str, int] = {}
@@ -561,26 +607,11 @@ def summarize_reports(rows: list[Report]) -> dict:
         cur["errors"] += errs
     words = sum(r.words for r in rows)
     errors = sum(by_level.values())
-    # how long checks take (only reports that recorded it)
-    timed = [r for r in rows if r.check_seconds is not None]
-    served = [r for r in rows if r.server_seconds is not None]
-    t_pages = sum(r.pages for r in timed)
-    check = {
-        "count": len(timed),
-        "avg_seconds": round(sum(r.check_seconds for r in timed) / len(timed)) if timed else None,
-        "per_page_seconds": round(sum(r.check_seconds for r in timed) / t_pages, 1) if t_pages else None,
-        "fastest": min((r.check_seconds for r in timed), default=None),
-        "slowest": max((r.check_seconds for r in timed), default=None),
-        "server_avg_seconds": round(sum(r.server_seconds for r in served) / len(served)) if served else None,
-        "by_platform": {},
-    }
-    for r in timed:
-        k = r.check_platform or "web"
-        bp = check["by_platform"].setdefault(k, {"count": 0, "seconds": 0})
-        bp["count"] += 1
-        bp["seconds"] += r.check_seconds
-    for bp in check["by_platform"].values():
-        bp["avg_seconds"] = round(bp.pop("seconds") / bp["count"])
+    # how long checks take: from every recorded check; older data from the reports that recorded it
+    if checks:
+        check = check_times([(k.pages, k.check_seconds, k.server_seconds, k.platform) for k in checks])
+    else:
+        check = check_times([(r.pages, r.check_seconds, r.server_seconds, r.check_platform) for r in rows])
     # how often reviewers mark each error type "not an error" (the app's own precision, from real use)
     feedback: dict[str, dict] = {}
     for r in rows:
@@ -591,6 +622,7 @@ def summarize_reports(rows: list[Report]) -> dict:
             f["found"] += max(0, int(pair[0]))
             f["dismissed"] += max(0, min(int(pair[1]), int(pair[0])))
     return {
+        "checks": summarize_checks(checks or []),
         "feedback": feedback,
         "check": check,
         "reports": len(rows), "pages": sum(r.pages for r in rows), "words": words, "errors": errors,
@@ -604,7 +636,25 @@ def summarize_reports(rows: list[Report]) -> dict:
 
 @app.get("/me/stats")
 def my_stats(user: ME, db: DB) -> dict:
-    return summarize_reports(list(db.scalars(select(Report).where(Report.user_id == user.id))))
+    return summarize_reports(list(db.scalars(select(Report).where(Report.user_id == user.id))),
+                             list(db.scalars(select(Check).where(Check.user_id == user.id))))
+
+
+@app.post("/checks")
+def record_check(body: CheckIn, user: ME, db: DB) -> dict:
+    """A finished check (counts and times only). Sent again with the same uid when the server levels finish."""
+    k = db.scalar(select(Check).where(Check.user_id == user.id, Check.uid == body.uid))
+    if not k:
+        k = Check(user_id=user.id, uid=body.uid)
+        db.add(k)
+    for f in ("pages", "words", "counts", "platform"):
+        setattr(k, f, getattr(body, f))
+    if body.check_seconds is not None:
+        k.check_seconds = body.check_seconds
+    if body.server_seconds is not None:
+        k.server_seconds = body.server_seconds
+    db.commit()
+    return {"ok": True}
 
 
 @app.delete("/reports/{reference}")
@@ -859,7 +909,7 @@ def admin_update_report(reference: str, body: ReportAdminIn, _: ADMIN, db: DB) -
 @app.get("/admin/usage")
 def admin_usage(_: ADMIN, db: DB) -> dict:
     """Totals over every report on the platform, by level, severity and month."""
-    return summarize_reports(list(db.scalars(select(Report))))
+    return summarize_reports(list(db.scalars(select(Report))), list(db.scalars(select(Check))))
 
 
 # ------------------------------------------------------------------ quality-score settings

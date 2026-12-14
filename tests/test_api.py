@@ -473,3 +473,20 @@ def test_admin_app_session(c):
     devs = c.get("/devices", headers=auth(tok)).json()
     assert sum(1 for d in devs if d["platform"] == "dashboard") == 1
     assert c.post("/admin/app-session").status_code == 401
+
+
+def test_checks_count_without_reports(c):
+    """A file checked with no report issued still shows in the statistics, with its time."""
+    tok = signup(c, "checks@example.com")
+    body = {"uid": "chk-00000001", "pages": 20, "words": 9000, "counts": {"1": {"minor": 100}, "2": {"major": 44}},
+            "check_seconds": 60, "platform": "android"}
+    assert c.post("/checks", json=body, headers=auth(tok)).status_code == 200
+    # the server levels finish later: same uid, adds the server time and the new counts
+    c.post("/checks", json={**body, "check_seconds": None, "server_seconds": 200,
+                            "counts": {**body["counts"], "3": {"minor": 5}}}, headers=auth(tok))
+    st = c.get("/me/stats", headers=auth(tok)).json()
+    assert st["reports"] == 0
+    assert st["checks"] == {"count": 1, "pages": 20, "words": 9000, "errors": 149,
+                            "by_level": {"1": 100, "2": 44, "3": 5}, "by_severity": {"minor": 105, "major": 44}}
+    assert st["check"]["avg_seconds"] == 60 and st["check"]["server_avg_seconds"] == 200
+    assert c.post("/checks", json=body).status_code == 401
