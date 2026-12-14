@@ -402,7 +402,7 @@ def test_admin_creates_user(c):
     from app.admin import set_admin
     set_admin("admin@example.com", "correct horse 1")
     admin = c.post("/auth/login", json={"email": "admin@example.com", "password": "correct horse 1", "device_name": "x", "platform": "web"}).json()
-    body = {"name": "Dr. Lina", "email": "Lina@Example.com", "password": "given by admin 1", "role": "user", "language": "en"}
+    body = {"name": "Dr. Lina", "email": "Lina@Example.com", "mode": "password", "password": "given by admin 1", "role": "user", "language": "en"}
     user = signup(c, "plain@example.com")
     assert c.post("/admin/users", json=body, headers=auth(user)).status_code == 403
     r = c.post("/admin/users", json=body, headers=auth(admin))
@@ -410,3 +410,24 @@ def test_admin_creates_user(c):
     assert mailer.outbox[-1]["kind"] == "created" and "given by admin" not in str(mailer.outbox[-1])
     assert c.post("/admin/users", json=body, headers=auth(admin)).status_code == 409
     assert c.post("/auth/login", json={"email": "lina@example.com", "password": "given by admin 1", "device_name": "x", "platform": "web"}).status_code == 200
+
+
+def test_admin_invites_and_impersonates(c):
+    from app import mailer
+    from app.admin import set_admin
+    set_admin("admin@example.com", "correct horse 1")
+    admin = c.post("/auth/login", json={"email": "admin@example.com", "password": "correct horse 1", "device_name": "x", "platform": "web"}).json()
+    r = c.post("/admin/users", json={"name": "Sam", "email": "sam@example.com", "mode": "invite", "language": "en"}, headers=auth(admin))
+    assert r.status_code == 201 and mailer.outbox[-1]["kind"] == "invite"
+    assert c.post("/admin/users", json={"name": "W", "email": "w@example.com", "mode": "password", "password": "short"}, headers=auth(admin)).status_code == 400
+    assert c.post("/auth/reset", json={"token": token_from("invite", "sam@example.com"), "password": "sam chose this 1"}).status_code == 200
+    assert c.post("/auth/login", json={"email": "sam@example.com", "password": "sam chose this 1", "device_name": "x", "platform": "web"}).status_code == 200
+    uid = r.json()["id"]
+    user = signup(c, "notadmin@example.com")
+    assert c.post(f"/admin/users/{uid}/impersonate", headers=auth(user)).status_code == 403
+    imp = c.post(f"/admin/users/{uid}/impersonate", headers=auth(admin))
+    assert imp.status_code == 200
+    me = c.get("/me", headers=auth(imp.json())).json()
+    assert me["email"] == "sam@example.com"
+    devs = c.get("/devices", headers=auth(imp.json())).json()
+    assert any(d["name"].startswith("Administration") for d in devs)

@@ -642,10 +642,12 @@ def admin_stats(_: ADMIN, db: DB) -> dict:
 class NewUserIn(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     email: str = Field(max_length=200)
-    password: str = Field(min_length=10, max_length=200)
+    # "invite": the person gets an e-mail and sets their own password; "password": the administration sets it
+    mode: str = Field(default="invite", pattern="^(invite|password)$")
+    password: str | None = Field(default=None, max_length=200)
     role: str = Field(default="user", pattern="^(user|admin)$")
     language: str = Field(default="ar", pattern="^(ar|en|tr)$")
-    notify: bool = True   # e-mail the person that the account exists (never the password)
+    notify: bool = True   # with "password": e-mail the person that the account exists (never the password)
 
 
 @app.post("/admin/users", status_code=201)
@@ -656,16 +658,40 @@ def admin_create_user(body: NewUserIn, _: ADMIN, db: DB) -> dict:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "bad_email")
     if db.scalar(select(User).where(User.email == email)):
         raise HTTPException(status.HTTP_409_CONFLICT, "email_taken")
-    u = User(email=email, name=body.name.strip(), password_hash=hash_password(body.password), role=body.role,
+    if body.mode == "password" and len(body.password or "") < 10:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "weak_password")
+    pw = body.password if body.mode == "password" else new_token()   # invite: nobody knows this one
+    u = User(email=email, name=body.name.strip(), password_hash=hash_password(pw), role=body.role,
              language=body.language, email_verified=True, approved=True)
     db.add(u)
     db.commit()
-    if body.notify:
+    if body.mode == "invite":
+        tok = email_token(db, u, "reset", 72)
+        mailer.send_template("invite", u.email, u.language, u.name, f"{settings.public_url}/app/#/reset-password?token={tok}")
+    elif body.notify:
         mailer.send_template("created", u.email, u.language, u.name, f"{settings.public_url}/app/#/signin")
     d = user_out(u)
     d.update(disabled=False, approved=True, email_verified=True, deleted_at=None, reports=0, devices=0,
              created_at=u.created_at.isoformat() if u.created_at else None)
     return d
+
+
+@app.post("/admin/users/{user_id}/impersonate")
+def admin_impersonate(user_id: int, admin: ADMIN, db: DB) -> dict:
+    """Open the app as this person (owner support). A separate session, 8 hours, listed in the person's
+    devices as "Administration", so it is visible and can be signed out like any device."""
+    u = db.get(User, user_id)
+    if not u or u.deleted_at:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "not_found")
+    if u.id == admin.id:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "own_account")
+    dev = Device(user_id=u.id, name=f"Administration · {admin.email}", platform="admin", refresh_hash="", expires_at=now())
+    db.add(dev)
+    db.flush()
+    pair = session_pair(db, u, dev)
+    dev.expires_at = now() + timedelta(hours=8)
+    db.commit()
+    return pair
 
 
 @app.get("/admin/users")
