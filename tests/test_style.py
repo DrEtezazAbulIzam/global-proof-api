@@ -116,3 +116,25 @@ def test_is_grammatical():
     assert llm.is_grammatical("feedback of", "feedback from")
     assert not llm.is_grammatical("Last year", "last year")
     assert not llm.is_grammatical("a b", "one two three four five six seven")
+
+
+def test_verify_only_job(c, monkeypatch):
+    """Offline-style findings get a second opinion even when levels 3-4 are not asked for; unsure answers keep them."""
+    def fake(messages, schema, max_tokens=700):
+        assert "copy editor" in messages[0]["content"]
+        n = messages[1]["content"].count("Flagged:")
+        return {"verdicts": [{"n": k + 1, "error": k % 2 == 0} for k in range(n - 1)]}  # last one left out
+    monkeypatch.setattr(llm, "chat", fake)
+    tok = signup(c, "verify@example.com")
+    items = [{"id": f"f{k}", "sentence": "The models allow for better work.", "problem": "allow", "suggestion": "allows"}
+             for k in range(10)]
+    j = c.post("/style/jobs", json={"levels": [1, 2], "verify": items, "consent": True, "dialect": "uk"}, headers=auth(tok)).json()
+    assert j["total"] == 2  # batches of 8
+    from app.db import SessionLocal
+    with SessionLocal() as db:
+        style._claim(db)
+    style.process(j["id"])
+    r = c.get(f"/style/jobs/{j['id']}", headers=auth(tok)).json()
+    v = {x["id"]: x["real"] for x in r["results"] if x.get("type") == "verdict"}
+    assert len(v) == 10
+    assert v["f0"] is True and v["f1"] is False and v["f7"] is True and v["f9"] is True  # f7/f9: no answer, kept

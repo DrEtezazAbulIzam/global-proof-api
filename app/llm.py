@@ -117,6 +117,41 @@ def structure_prompt(paragraphs: list[str], lang: str) -> list[dict]:
     ]
 
 
+VERIFY_SCHEMA = {
+    "type": "object",
+    "properties": {"verdicts": {"type": "array", "items": {
+        "type": "object",
+        "properties": {"n": {"type": "integer"}, "error": {"type": "boolean"}},
+        "required": ["n", "error"],
+    }}},
+    "required": ["verdicts"],
+}
+
+
+def verify_prompt(items: list[dict], dialect: str) -> list[dict]:
+    listing = "\n\n".join(
+        f"[{k + 1}] Sentence: {it['sentence'][:600]}\nFlagged: \"{it['problem'][:80]}\" -> suggested: \"{it['suggestion'][:80]}\""
+        for k, it in enumerate(items))
+    return [
+        {"role": "system", "content": (
+            "You are a senior English copy editor checking the work of an automatic proofreader on an academic paper. "
+            f"The paper is in {DIALECT_NAME.get(dialect, 'American')} English. For each numbered item, decide whether the "
+            "flagged words are really an error in that sentence and the suggestion really fixes it. "
+            "Answer error=false when the original is correct English (a technical term, a name, a correct but less common "
+            "construction, a heading or text broken by the page layout), or when the suggestion would make it wrong. "
+            "Answer error=true only for a real mistake. Give one verdict per item, using its number n. JSON only."
+        )},
+        {"role": "user", "content": listing},
+    ]
+
+
+def verify_findings(items: list[dict], dialect: str) -> list[dict]:
+    """The model's second opinion on findings from the device: [{id, real}] (items it is unsure of are kept)."""
+    ans = chat(verify_prompt(items, dialect), VERIFY_SCHEMA, max_tokens=40 + 16 * len(items))
+    verdict = {int(v.get("n", 0)): bool(v.get("error", True)) for v in (ans.get("verdicts") or []) if isinstance(v, dict)}
+    return [{"type": "verdict", "id": it["id"], "real": verdict.get(k + 1, True)} for k, it in enumerate(items)]
+
+
 def chat(messages: list[dict], schema: dict, max_tokens: int = 700) -> dict:
     """One call to the local model; returns the parsed JSON answer."""
     body = {

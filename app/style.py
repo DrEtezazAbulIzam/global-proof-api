@@ -32,8 +32,20 @@ class Paragraph(BaseModel):
     text: str = Field(max_length=20000)
 
 
+class Candidate(BaseModel):
+    """A finding from the device, for the model's second opinion (the sentence only, not the document)."""
+    id: str = Field(max_length=40)
+    sentence: str = Field(max_length=1200)
+    problem: str = Field(max_length=200)
+    suggestion: str = Field("", max_length=200)
+
+
+VERIFY_BATCH = 8
+
+
 class JobIn(BaseModel):
-    paragraphs: list[Paragraph] = Field(max_length=5000)
+    paragraphs: list[Paragraph] = Field(default_factory=list, max_length=5000)
+    verify: list[Candidate] = Field(default_factory=list, max_length=600)
     levels: list[int]
     lang: str = "en"
     dialect: str = "us"
@@ -63,8 +75,9 @@ def create_job(body: JobIn, user: ME, db: DB) -> dict:
     levels = sorted({lv for lv in body.levels if lv in (2, 3, 4)})
     if not any(lv in (3, 4) for lv in levels):
         levels = []  # the contextual grammar check comes only with the advanced analysis
-    paras = [p.model_dump() for p in body.paragraphs if p.text.strip()]
-    if not levels or not paras:
+    paras = [p.model_dump() for p in body.paragraphs if p.text.strip()] if levels else []
+    verify = [c.model_dump() for c in body.verify]
+    if not (levels and paras) and not verify:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "nothing_to_check")
     if sum(len(p["text"]) for p in paras) > settings.style_max_chars:
         raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, "too_long")
@@ -73,9 +86,10 @@ def create_job(body: JobIn, user: ME, db: DB) -> dict:
     if active >= settings.style_jobs_per_user:
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "busy")
     total = (len([p for p in paras if len(p["text"].split()) >= 5]) if 2 in levels else 0) \
-        + (len([p for p in paras if len(p["text"].split()) >= 8]) if 3 in levels else 0) + (1 if 4 in levels else 0)
+        + (len([p for p in paras if len(p["text"].split()) >= 8]) if 3 in levels else 0) + (1 if 4 in levels else 0) \
+        + -(-len(verify) // VERIFY_BATCH)
     j = StyleJob(id=secrets.token_hex(16), user_id=user.id, levels=levels, lang=body.lang[:4], dialect=body.dialect[:4],
-                 payload=paras, total=max(1, total))
+                 payload={"paragraphs": paras, "verify": verify}, total=max(1, total))
     db.add(j)
     db.commit()
     return job_out(j, False)
@@ -125,7 +139,10 @@ def process(job_id: str) -> None:
         j = db.get(StyleJob, job_id)
         if not j or not j.payload:
             return
-        paras, levels, lang, dialect = j.payload, j.levels, j.lang, j.dialect
+        payload = j.payload
+        paras = payload.get("paragraphs", []) if isinstance(payload, dict) else payload
+        verify = payload.get("verify", []) if isinstance(payload, dict) else []
+        levels, lang, dialect = j.levels, j.lang, j.dialect
     results: list[dict] = []
     done = 0
 
@@ -141,6 +158,14 @@ def process(job_id: str) -> None:
         return True
 
     try:
+        # second opinion on the device's findings first: the quickest part, and it changes what the reviewer sees
+        for k in range(0, len(verify), VERIFY_BATCH):
+            try:
+                results += llm.verify_findings(verify[k:k + VERIFY_BATCH], dialect)
+            except Exception:  # noqa: BLE001 - an unclear answer keeps the findings as they are
+                log.warning("verify batch failed in job %s", job_id)
+            if not step():
+                return
         if 2 in levels:
             prev = ""
             for p in paras:

@@ -156,7 +156,7 @@ class StyleJob(Base):
     levels: Mapped[list] = mapped_column(JSON, default=list)
     lang: Mapped[str] = mapped_column(String(4), default="en")
     dialect: Mapped[str] = mapped_column(String(4), default="us")
-    payload: Mapped[list | None] = mapped_column(JSON, nullable=True)   # paragraphs; None once processed
+    payload: Mapped[list | dict | None] = mapped_column(JSON, nullable=True)   # paragraphs (+ findings to verify); None once processed
     progress: Mapped[int] = mapped_column(Integer, default=0)
     total: Mapped[int] = mapped_column(Integer, default=0)
     results: Mapped[list] = mapped_column(JSON, default=list)
