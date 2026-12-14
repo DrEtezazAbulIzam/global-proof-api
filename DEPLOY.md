@@ -49,7 +49,7 @@ curl http://127.0.0.1:8000/health     # -> {"ok":true}
 - The database lives in the Docker volume `global-proof-db` (kept across updates).
 - **Administrator account:** put the owner's email in `ADMIN_EMAIL` in `.env`. There is no default password:
   the owner creates the account herself at `https://global-proof.elcdt.com/app/#/signup` with that email and a
-  password of her choice, confirms the email, then signs in at `https://admin.global-proof.elcdt.com`.
+  password of her choice, confirms the email, then signs in at `https://global-proof-admin.elcdt.com`.
   The account with `ADMIN_EMAIL` is made administrator on every start, even if it was created earlier.
   More administrators can be added from the dashboard (Users → make administrator).
 - Existing databases are updated automatically on start (new columns are added; nothing is removed).
