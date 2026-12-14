@@ -40,6 +40,10 @@ mail_limit = RateLimit(5, 900)
 support_limit = RateLimit(5, 3600)
 
 
+from .releases import router as releases_router  # noqa: E402
+app.include_router(releases_router)
+
+
 @app.on_event("startup")
 def _startup() -> None:
     init_db()

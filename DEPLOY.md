@@ -127,3 +127,15 @@ cd /opt/global-proof-api       && git pull && docker compose up -d --build
 cd /opt/global-proof-dashboard && git pull && docker compose up -d --build
 cd /opt/global-proof-web       && git pull --recurse-submodules && git submodule update --init && docker compose up -d --build
 ```
+
+
+## Android app updates (no Google Play needed)
+Every signed Android build on GitHub uploads its APK to this server; installed apps then show a notification
+and an "Update now" dialog, and the new version installs over the old one.
+1. In `.env`: `APP_UPLOAD_TOKEN=<the token the owner gives you>` (the same value is saved on GitHub as the
+   `APP_UPLOAD_TOKEN` secret of global-proof-app). Then `docker compose up -d`.
+2. Nginx: the `location = /api/app-release` block in `deploy/nginx/global-proof.conf` allows the large upload
+   (300 MB). Copy it into the server's Nginx config if you keep your own, then `nginx -t && systemctl reload nginx`.
+   With Cloudflare in front, uploads up to 100 MB pass on the free plan (the APK is far smaller).
+3. The files are kept in this project's `releases/` folder (last 3 builds, not in Git).
+Check: `curl https://global-proof.elcdt.com/api/app/latest` shows the latest version after a build.

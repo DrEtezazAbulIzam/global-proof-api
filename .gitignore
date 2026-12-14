@@ -4,3 +4,4 @@ __pycache__/
 .pytest_cache/
 models/*.gguf
 models/*.part
+releases/

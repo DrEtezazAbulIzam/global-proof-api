@@ -27,7 +27,10 @@ class Settings:
     support_inbox = [e.strip() for e in _env("SUPPORT_INBOX").split(",") if e.strip()]
     # the first account registered with this email becomes admin
     admin_email = _env("ADMIN_EMAIL").lower()
-    admin_password = _env("ADMIN_PASSWORD")   # creates the administrator account on start if it does not exist
+    admin_password = _env("ADMIN_PASSWORD")
+    # Android updates: the build on GitHub sends each new signed APK here with this token
+    app_upload_token = _env("APP_UPLOAD_TOKEN")
+    releases_dir = _env("RELEASES_DIR", "/releases")   # creates the administrator account on start if it does not exist
     # set RATE_LIMIT=0 only in tests
     rate_limit = _env("RATE_LIMIT", "1") != "0"
     cors_origins = [o.strip() for o in _env("CORS_ORIGINS", "https://global-proof.elcdt.com,https://localhost,capacitor://localhost,http://localhost").split(",") if o.strip()]

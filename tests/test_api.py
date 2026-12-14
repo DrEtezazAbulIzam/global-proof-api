@@ -431,3 +431,25 @@ def test_admin_invites_and_impersonates(c):
     assert me["email"] == "sam@example.com"
     devs = c.get("/devices", headers=auth(imp.json())).json()
     assert any(d["name"].startswith("Administration") for d in devs)
+
+
+def test_app_releases(c, tmp_path):
+    from app import main
+    old = (main.settings.app_upload_token, main.settings.releases_dir)
+    try:
+        object.__setattr__(main.settings, "app_upload_token", "secret-upload-token-123")
+        object.__setattr__(main.settings, "releases_dir", str(tmp_path))
+        assert c.get("/app/latest").status_code == 404
+        apk = b"PK\x03\x04" + b"x" * 1000
+        h = {"X-Upload-Token": "secret-upload-token-123"}
+        assert c.put("/app-release?version_code=21&version_name=1.0.21", content=apk, headers={"X-Upload-Token": "wrong"}).status_code == 403
+        assert c.put("/app-release?version_code=21&version_name=1.0.21", content=b"not a zip", headers=h).status_code == 400
+        assert c.put("/app-release?version_code=21&version_name=1.0.21", content=apk, headers=h).status_code == 201
+        assert c.put("/app-release?version_code=22&version_name=1.0.22", content=apk, headers=h).status_code == 201
+        lt = c.get("/app/latest").json()
+        assert lt["version_code"] == 22 and lt["url"].endswith("/api/app/download")
+        d = c.get("/app/download")
+        assert d.status_code == 200 and d.content == apk and "Global-Proof-1.0.22.apk" in d.headers["content-disposition"]
+        assert c.put("/app-release?version_code=20&version_name=1.0.20", content=apk, headers=h).json()["version_code"] == 22  # older: ignored
+    finally:
+        object.__setattr__(main.settings, "app_upload_token", old[0]); object.__setattr__(main.settings, "releases_dir", old[1])

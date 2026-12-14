@@ -12,6 +12,8 @@ services:
         condition: service_healthy
     ports:
       - "127.0.0.1:8000:8000"   # the server's Nginx forwards /api/ and /verify/ here
+    volumes:
+      - ./releases:/releases    # Android app updates (APK files uploaded by the GitHub build)
 
   # levels 3-4: processes jobs one at a time with the local model
   worker:
