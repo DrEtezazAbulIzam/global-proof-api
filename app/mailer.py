@@ -25,6 +25,11 @@ T = {
         "en": ("Your Global-Proof account request", "Hello {name},", "We are sorry, the administration did not approve your account request. For questions, please contact support.", "Contact support"),
         "tr": ("Global-Proof hesap talebiniz", "Merhaba {name},", "Üzgünüz, yönetim hesap talebinizi onaylamadı. Sorularınız için destekle iletişime geçebilirsiniz.", "Destekle iletişim"),
     },
+    "created": {
+        "ar": ("حساب جديد في Global-Proof", "مرحباً {name}،", "أنشأت الإدارة حساباً لك في Global-Proof بهذا البريد الإلكتروني. كلمة المرور تصلك من الإدارة مباشرةً، ويمكن تغييرها في أي وقت من «نسيت كلمة المرور».", "تسجيل الدخول"),
+        "en": ("Your new Global-Proof account", "Hello {name},", "The administration has created a Global-Proof account for you with this email address. You will receive the password from the administration directly; you can change it any time with “Forgot password”.", "Sign in"),
+        "tr": ("Yeni Global-Proof hesabınız", "Merhaba {name},", "Yönetim bu e-posta adresiyle sizin için bir Global-Proof hesabı oluşturdu. Şifreniz size yönetim tarafından doğrudan iletilecek; istediğiniz zaman “Şifremi unuttum” ile değiştirebilirsiniz.", "Giriş yap"),
+    },
     "approved": {
         "ar": ("تفعيل الحساب في Global-Proof", "مرحباً {name}،", "وافقت الإدارة على الحساب، ويمكن الآن تسجيل الدخول واستخدام Global-Proof.", "تسجيل الدخول"),
         "en": ("Your Global-Proof account is active", "Hello {name},", "The administration has approved your account. You can now sign in and use Global-Proof.", "Sign in"),

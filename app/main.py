@@ -639,6 +639,35 @@ def admin_stats(_: ADMIN, db: DB) -> dict:
     }
 
 
+class NewUserIn(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    email: str = Field(max_length=200)
+    password: str = Field(min_length=10, max_length=200)
+    role: str = Field(default="user", pattern="^(user|admin)$")
+    language: str = Field(default="ar", pattern="^(ar|en|tr)$")
+    notify: bool = True   # e-mail the person that the account exists (never the password)
+
+
+@app.post("/admin/users", status_code=201)
+def admin_create_user(body: NewUserIn, _: ADMIN, db: DB) -> dict:
+    """An account made by the administration: ready at once (e-mail confirmed, approved)."""
+    email = body.email.strip().lower()
+    if "@" not in email or " " in email:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "bad_email")
+    if db.scalar(select(User).where(User.email == email)):
+        raise HTTPException(status.HTTP_409_CONFLICT, "email_taken")
+    u = User(email=email, name=body.name.strip(), password_hash=hash_password(body.password), role=body.role,
+             language=body.language, email_verified=True, approved=True)
+    db.add(u)
+    db.commit()
+    if body.notify:
+        mailer.send_template("created", u.email, u.language, u.name, f"{settings.public_url}/app/#/signin")
+    d = user_out(u)
+    d.update(disabled=False, approved=True, email_verified=True, deleted_at=None, reports=0, devices=0,
+             created_at=u.created_at.isoformat() if u.created_at else None)
+    return d
+
+
 @app.get("/admin/users")
 def admin_users(_: ADMIN, db: DB, q: str = "", limit: int = Query(100, le=500)) -> list[dict]:
     stmt = select(User)

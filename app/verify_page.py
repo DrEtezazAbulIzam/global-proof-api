@@ -84,11 +84,11 @@ header img{{width:34px;height:34px;border-radius:8px}} header b{{font-size:19px}
 .flag{{width:22px;height:15px;border-radius:3px;object-fit:cover;box-shadow:0 0 0 1px rgba(0,0,0,.15);flex-shrink:0;border-radius:3px}}
 .lng>div a{{display:flex;gap:10px;color:#14112B;padding:8px 12px;border-radius:10px;font-size:15px;font-weight:500;min-height:auto}} .lng>div a.on{{background:#E4F23A;font-weight:700}} .lng>div a:hover{{background:#F3EDF8}}
 header a{{color:#fff;text-decoration:none;font-size:15px;font-weight:700;padding:8px 14px;border-radius:999px;min-height:40px;display:inline-flex;align-items:center}} header a.on{{background:#E4F23A;color:#14112B}}
-main{{max-width:640px;margin:24px auto;background:#fff;border:1.5px solid #CDBFDD;border-radius:18px;padding:24px;box-shadow:0 18px 40px -26px rgba(49,27,66,.4)}}
+main{{max-width:640px;margin:24px auto;background:#fff;border:1.5px solid #B8A3CF;border-radius:18px;padding:24px;box-shadow:0 18px 40px -26px rgba(49,27,66,.4)}}
 h1{{font-size:22px;margin:0 0 14px}} h2{{font-size:16px;margin:0 0 10px}}
 .st{{padding:12px 16px;border-radius:12px;font-weight:bold;margin-bottom:16px}} .ok{{background:#E8F9D9;color:#1E6B12}} .bad{{background:#FDE2E3;color:#A1121A}}
 table{{width:100%;border-collapse:collapse}} th,td{{text-align:start;padding:9px 6px;border-bottom:1px solid #EEE6F5;font-size:15px}} th{{color:#5E5368;font-weight:normal;width:40%}}
-.box{{margin-top:22px;padding:16px;border-radius:14px;background:#F8F4FB;border:1.5px solid #CDBFDD}}
+.box{{margin-top:22px;padding:16px;border-radius:14px;background:#F8F4FB;border:1.5px solid #B8A3CF}}
 .btn{{display:inline-block;background:#E4F23A;color:#14112B;padding:10px 18px;border-radius:999px;font-weight:bold;cursor:pointer}}
 .res{{margin-top:12px;padding:10px 14px;border-radius:10px;font-weight:bold}} .res:empty{{display:none}}
 .muted{{color:#5E5368}} .small{{font-size:12px}} code{{word-break:break-all;font-size:11px}}

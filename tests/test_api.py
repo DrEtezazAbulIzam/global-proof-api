@@ -395,3 +395,18 @@ def test_admin_from_env(c):
         assert login("from env pass 1").status_code == 200
     finally:
         object.__setattr__(main.settings, "admin_email", old[0]); object.__setattr__(main.settings, "admin_password", old[1])
+
+
+def test_admin_creates_user(c):
+    from app import mailer
+    from app.admin import set_admin
+    set_admin("admin@example.com", "correct horse 1")
+    admin = c.post("/auth/login", json={"email": "admin@example.com", "password": "correct horse 1", "device_name": "x", "platform": "web"}).json()
+    body = {"name": "Dr. Lina", "email": "Lina@Example.com", "password": "given by admin 1", "role": "user", "language": "en"}
+    user = signup(c, "plain@example.com")
+    assert c.post("/admin/users", json=body, headers=auth(user)).status_code == 403
+    r = c.post("/admin/users", json=body, headers=auth(admin))
+    assert r.status_code == 201 and r.json()["email"] == "lina@example.com"
+    assert mailer.outbox[-1]["kind"] == "created" and "given by admin" not in str(mailer.outbox[-1])
+    assert c.post("/admin/users", json=body, headers=auth(admin)).status_code == 409
+    assert c.post("/auth/login", json={"email": "lina@example.com", "password": "given by admin 1", "device_name": "x", "platform": "web"}).status_code == 200
