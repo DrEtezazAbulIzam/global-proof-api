@@ -379,3 +379,19 @@ def test_admin_created_on_server_only(c):
         assert c.post("/auth/login", json={"email": "boss@example.com", "password": "very strong pw 1", "device_name": "x", "platform": "web"}).status_code == 401
     finally:
         object.__setattr__(main.settings, "admin_email", old)
+
+
+def test_admin_from_env(c):
+    from app import main
+    old = (main.settings.admin_email, main.settings.admin_password)
+    try:
+        object.__setattr__(main.settings, "admin_email", "envadmin@example.com")
+        object.__setattr__(main.settings, "admin_password", "from env pass 1")
+        main.ensure_admin()
+        login = lambda pw: c.post("/auth/login", json={"email": "envadmin@example.com", "password": pw, "device_name": "x", "platform": "web"})
+        assert login("from env pass 1").status_code == 200
+        object.__setattr__(main.settings, "admin_password", "changed in env 2")
+        main.ensure_admin()                                   # an existing account keeps its password
+        assert login("from env pass 1").status_code == 200
+    finally:
+        object.__setattr__(main.settings, "admin_email", old[0]); object.__setattr__(main.settings, "admin_password", old[1])

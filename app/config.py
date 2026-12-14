@@ -27,6 +27,7 @@ class Settings:
     support_inbox = [e.strip() for e in _env("SUPPORT_INBOX").split(",") if e.strip()]
     # the first account registered with this email becomes admin
     admin_email = _env("ADMIN_EMAIL").lower()
+    admin_password = _env("ADMIN_PASSWORD")   # creates the administrator account on start if it does not exist
     # set RATE_LIMIT=0 only in tests
     rate_limit = _env("RATE_LIMIT", "1") != "0"
     cors_origins = [o.strip() for o in _env("CORS_ORIGINS", "https://global-proof.elcdt.com,https://localhost,capacitor://localhost,http://localhost").split(",") if o.strip()]

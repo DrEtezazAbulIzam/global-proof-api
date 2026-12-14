@@ -51,6 +51,15 @@ def ensure_admin() -> None:
     `python -m app.admin` (there is no sign-up for the administrator)."""
     if not settings.admin_email:
         return
+    if settings.admin_password:
+        # first start: the administrator account comes from .env (ADMIN_EMAIL + ADMIN_PASSWORD).
+        # An existing account keeps its password, so a password changed later is not overwritten.
+        from .admin import set_admin
+        from .db import SessionLocal as _S
+        with _S() as db:
+            exists = db.scalar(select(User).where(User.email == settings.admin_email)) is not None
+        if not exists:
+            set_admin(settings.admin_email, settings.admin_password)
     from .db import SessionLocal
     with SessionLocal() as db:
         u = db.scalar(select(User).where(User.email == settings.admin_email))
