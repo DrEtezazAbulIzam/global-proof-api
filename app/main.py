@@ -43,6 +43,19 @@ support_limit = RateLimit(5, 3600)
 @app.on_event("startup")
 def _startup() -> None:
     init_db()
+    ensure_admin()
+
+
+def ensure_admin() -> None:
+    """The account with ADMIN_EMAIL is always an administrator, even if it registered before the setting."""
+    if not settings.admin_email:
+        return
+    from .db import SessionLocal
+    with SessionLocal() as db:
+        u = db.scalar(select(User).where(User.email == settings.admin_email))
+        if u and (u.role != "admin" or not u.approved):
+            u.role, u.approved = "admin", True
+            db.commit()
 
 
 def aware(d: datetime) -> datetime:

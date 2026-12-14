@@ -359,3 +359,17 @@ def test_contact_settings(c):
     assert c.put("/admin/settings/contact", json={"email": "nope", "whatsapp": ""}, headers=auth(admin)).status_code == 400
     assert c.put("/admin/settings/contact", json={"email": "", "whatsapp": "+96"}, headers=auth(admin)).status_code == 422
     assert c.get("/settings/contact").json()["email"] == "help@example.org"
+
+
+def test_admin_email_promoted_on_start(c):
+    from app import main
+    from app.db import SessionLocal, User
+    signup(c, "late-admin@example.com")
+    old = main.settings.admin_email
+    try:
+        object.__setattr__(main.settings, "admin_email", "late-admin@example.com")
+        main.ensure_admin()
+        with SessionLocal() as db:
+            assert db.query(User).filter_by(email="late-admin@example.com").one().role == "admin"
+    finally:
+        object.__setattr__(main.settings, "admin_email", old)
