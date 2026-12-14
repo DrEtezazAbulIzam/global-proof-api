@@ -86,6 +86,10 @@ class Report(Base):
     revoked: Mapped[bool] = mapped_column(Boolean, default=False)
     # the score settings the report was computed with (printed on the report and the verification page)
     scoring: Mapped[dict | None] = mapped_column(JSON, nullable=True, default=None)
+    # how long the check took: levels 1-2 on the device, levels 3-4 on the server (seconds), and on what
+    check_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True, default=None)
+    server_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True, default=None)
+    check_platform: Mapped[str | None] = mapped_column(String(20), nullable=True, default=None)
 
 
 class Ticket(Base):
@@ -150,7 +154,9 @@ SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
 # columns added after the first release: (table, column, SQL type)
 ADDED_COLUMNS = [("users", "signature", "TEXT"), ("users", "scoring", "JSON"), ("reports", "scoring", "JSON"),
                  ("users", "deleted_at", "TIMESTAMP WITH TIME ZONE"),
-                 ("users", "report_prefs", "JSON"), ("users", "approved", "BOOLEAN DEFAULT TRUE")]
+                 ("users", "report_prefs", "JSON"), ("users", "approved", "BOOLEAN DEFAULT TRUE"),
+                 ("reports", "check_seconds", "INTEGER"), ("reports", "server_seconds", "INTEGER"),
+                 ("reports", "check_platform", "VARCHAR(20)")]
 
 
 def init_db() -> None:

@@ -181,13 +181,17 @@ def test_my_statistics(c):
     assert c.get("/me/stats", headers=auth(tok)).json()["reports"] == 0
     base = {**REPORT, "file_sha256": "b" * 64}
     c.post("/reports", json={**base, "reference": "TQ-20261201-0000AAAA", "report_date": "2026-12-01",
-                             "counts": {"1": {"minor": 10, "major": 2}, "2": {"minor": 3}}, "score": 80, "passed": True}, headers=auth(tok))
+                             "counts": {"1": {"minor": 10, "major": 2}, "2": {"minor": 3}}, "score": 80, "passed": True,
+                             "check_seconds": 40, "server_seconds": 120, "check_platform": "android"}, headers=auth(tok))
     c.post("/reports", json={**base, "reference": "TQ-20261110-0000BBBB", "report_date": "2026-11-10",
                              "counts": {"1": {"minor": 4}}, "score": 60, "passed": False}, headers=auth(tok))
     st = c.get("/me/stats", headers=auth(tok)).json()
     assert st["reports"] == 2 and st["errors"] == 19 and st["by_level"] == {"1": 16, "2": 3}
     assert st["by_severity"] == {"minor": 17, "major": 2} and st["avg_score"] == 70 and st["passed"] == 1
     assert [m["month"] for m in st["months"]] == ["2026-11", "2026-12"]
+    ck = st["check"]  # how long checks took (only reports that recorded it)
+    assert ck["count"] == 1 and ck["avg_seconds"] == 40 and ck["server_avg_seconds"] == 120
+    assert ck["by_platform"] == {"android": {"count": 1, "avg_seconds": 40}}
     c.delete("/reports/TQ-20261110-0000BBBB", headers=auth(tok))  # withdrawn reports do not count
     assert c.get("/me/stats", headers=auth(tok)).json()["reports"] == 1
 

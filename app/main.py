@@ -216,6 +216,9 @@ class ReportIn(BaseModel):
     counts: dict
     shown: dict
     scoring: ScoringIn | None = None
+    check_seconds: int | None = Field(None, ge=0, le=86400)
+    server_seconds: int | None = Field(None, ge=0, le=86400)
+    check_platform: str | None = Field(None, max_length=20, pattern=r"^[a-z]+$")
 
 
 class SupportIn(BaseModel):
@@ -258,6 +261,7 @@ def report_out(r: Report) -> dict:
             "words": r.words, "dialect": r.dialect, "reviewer_name": r.reviewer_name, "report_date": r.report_date,
             "score": r.score, "passed": r.passed, "counts": r.counts, "shown": r.shown,
             "created_at": r.created_at.isoformat(), "revoked": r.revoked, "scoring": r.scoring,
+            "check_seconds": r.check_seconds, "server_seconds": r.server_seconds, "check_platform": r.check_platform,
             "verify_url": f"{settings.public_url}/verify/{r.reference}"}
 
 
@@ -556,7 +560,28 @@ def summarize_reports(rows: list[Report]) -> dict:
         cur["errors"] += errs
     words = sum(r.words for r in rows)
     errors = sum(by_level.values())
+    # how long checks take (only reports that recorded it)
+    timed = [r for r in rows if r.check_seconds is not None]
+    served = [r for r in rows if r.server_seconds is not None]
+    t_pages = sum(r.pages for r in timed)
+    check = {
+        "count": len(timed),
+        "avg_seconds": round(sum(r.check_seconds for r in timed) / len(timed)) if timed else None,
+        "per_page_seconds": round(sum(r.check_seconds for r in timed) / t_pages, 1) if t_pages else None,
+        "fastest": min((r.check_seconds for r in timed), default=None),
+        "slowest": max((r.check_seconds for r in timed), default=None),
+        "server_avg_seconds": round(sum(r.server_seconds for r in served) / len(served)) if served else None,
+        "by_platform": {},
+    }
+    for r in timed:
+        k = r.check_platform or "web"
+        bp = check["by_platform"].setdefault(k, {"count": 0, "seconds": 0})
+        bp["count"] += 1
+        bp["seconds"] += r.check_seconds
+    for bp in check["by_platform"].values():
+        bp["avg_seconds"] = round(bp.pop("seconds") / bp["count"])
     return {
+        "check": check,
         "reports": len(rows), "pages": sum(r.pages for r in rows), "words": words, "errors": errors,
         "per_1000": round(errors * 1000 / words, 1) if words else 0,
         "avg_score": round(sum(r.score for r in rows) / len(rows), 1) if rows else 0,
@@ -711,6 +736,8 @@ def admin_users(_: ADMIN, db: DB, q: str = "", limit: int = Query(100, le=500)) 
         d["email_verified"] = u.email_verified
         d["deleted_at"] = u.deleted_at.isoformat() if u.deleted_at else None
         d["reports"] = db.scalar(select(func.count(Report.id)).where(Report.user_id == u.id))
+        avg = db.scalar(select(func.avg(Report.check_seconds)).where(Report.user_id == u.id, Report.check_seconds.is_not(None)))
+        d["avg_check_seconds"] = round(float(avg)) if avg is not None else None
         d["devices"] = db.scalar(select(func.count(Device.id)).where(Device.user_id == u.id, Device.revoked.is_(False)))
         out.append(d)
     return out
