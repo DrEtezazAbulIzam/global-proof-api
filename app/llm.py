@@ -139,6 +139,9 @@ def verify_prompt(items: list[dict], dialect: str) -> list[dict]:
             "flagged words are really an error in that sentence and the suggestion really fixes it. "
             "Answer error=false when the original is correct English (a technical term, a name, a correct but less common "
             "construction, a heading or text broken by the page layout), or when the suggestion would make it wrong. "
+            "Names of people, places and institutions, author lists, affiliations and addresses, e-mail addresses, "
+            "references and acknowledgements are never errors: a repeated word there is intended (\"Aleppo, Aleppo\" is "
+            "the city and then the province; the same university repeated for each author is correct). "
             "Answer error=true only for a real mistake. Give one verdict per item, using its number n. JSON only."
         )},
         {"role": "user", "content": listing},
