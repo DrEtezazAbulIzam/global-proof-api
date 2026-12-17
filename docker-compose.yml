@@ -69,6 +69,20 @@ services:
       timeout: 5s
       retries: 40
 
+  # LanguageTool: grammar, spelling and punctuation rules (LGPL, unmodified); only reachable inside Docker
+  languagetool:
+    image: erikvl87/languagetool:latest
+    container_name: global-proof-languagetool
+    restart: unless-stopped
+    environment:
+      Java_Xms: 512m
+      Java_Xmx: ${LANGUAGETOOL_MEMORY:-2g}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- 'http://127.0.0.1:8010/v2/check?language=en-US&text=test' >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 10
+
   db:
     image: postgres:16-alpine
     container_name: global-proof-db
