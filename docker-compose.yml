@@ -8,7 +8,6 @@ services:
     environment:
       DATABASE_URL: postgresql+psycopg://globalproof:${POSTGRES_PASSWORD}@db:5432/globalproof
       RELEASES_DIR: /releases
-      LANGUAGETOOL_URL: http://worker:8010
     depends_on:
       db:
         condition: service_healthy
@@ -23,8 +22,7 @@ services:
     image: global-proof-api
     container_name: global-proof-worker
     restart: unless-stopped
-    # the jobs, and LanguageTool's rules on port 8010 (reachable only inside Docker)
-    command: ["sh", "/srv/start-worker.sh"]
+    command: ["python", "-m", "app.style"]
     env_file: .env
     environment:
       DATABASE_URL: postgresql+psycopg://globalproof:${POSTGRES_PASSWORD}@db:5432/globalproof

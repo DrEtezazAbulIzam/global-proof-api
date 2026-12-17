@@ -38,7 +38,7 @@ class Settings:
 
     # levels 3-4: the server's own model behind an OpenAI-compatible API (llama.cpp server)
     llm_url = _env("LLM_URL", "http://llm:8080/v1").rstrip("/")
-    languagetool_url = _env("LANGUAGETOOL_URL", "http://languagetool:8010").rstrip("/")
+    languagetool_url = _env("LANGUAGETOOL_URL", "http://127.0.0.1:8010").rstrip("/")
     llm_model = _env("LLM_MODEL", "local")
     llm_timeout = int(_env("LLM_TIMEOUT", "300"))
     style_max_chars = int(_env("STYLE_MAX_CHARS", "400000"))   # about 120 pages

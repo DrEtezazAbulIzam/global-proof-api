@@ -63,7 +63,8 @@ def health() -> dict:
         _call("This is a test.", "en-US")
         return {"available": True}
     except Exception as e:  # noqa: BLE001 - the kind of failure, for whoever looks after the server (no text, no data)
-        return {"available": False, "reason": type(e).__name__, "detail": str(getattr(e, "reason", e))[:120]}
+        return {"available": False, "reason": type(e).__name__, "detail": str(getattr(e, "reason", e))[:120],
+                "url": settings.languagetool_url}
 
 
 @router.post("/check")
