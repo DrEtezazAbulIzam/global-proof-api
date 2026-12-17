@@ -208,7 +208,8 @@ def process(job_id: str) -> None:
 
 def cleanup(db: Session) -> None:
     """Forget old jobs and fail jobs stuck because a worker restarted."""
-    db.execute(delete(StyleJob).where(StyleJob.created_at < now() - timedelta(days=1)))
+    # kept for a month: a phone that lost its connection, or another device of the account, reads the results later
+    db.execute(delete(StyleJob).where(StyleJob.created_at < now() - timedelta(days=30)))
     for j in db.scalars(select(StyleJob).where(StyleJob.status == "running", StyleJob.updated_at < now() - timedelta(minutes=30))):
         j.status, j.error, j.payload = "error", "failed", None
     db.commit()
