@@ -324,9 +324,13 @@ def device_id_from(authorization: str | None) -> int | None:
 
 
 # ------------------------------------------------------------------ routes
+# changes with every update that matters, so anyone can see which version the server runs
+API_VERSION = "2026-12-17.3"
+
+
 @app.get("/health")
 def health() -> dict:
-    return {"ok": True}
+    return {"ok": True, "version": API_VERSION}
 
 
 @app.post("/auth/register", status_code=201, dependencies=[Depends(mail_limit)])
