@@ -148,3 +148,7 @@ cannot reach Maven Central), and the `api` container starts it beside the API on
 `docker compose up -d --build`. Check: `curl -s 127.0.0.1:8000/rules/health` → `{"available": true}` (about a
 minute after the worker starts). If it is unavailable, `docker compose exec api cat /tmp/languagetool.log` shows why. Memory:
 `LANGUAGETOOL_MEMORY` in `.env` (default 2g).
+
+## The library (users' checked files)
+
+Every checked file and its saved check are kept per account in the `global-proof-library` volume (`/library` in the api container), so every device of the account sees them. Back it up with the database. `LIBRARY_MAX_MB` (default 60) limits one PDF.

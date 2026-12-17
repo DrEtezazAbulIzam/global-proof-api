@@ -22,12 +22,14 @@ from .security import (RateLimit, access_token, admin_user, check_password, curr
                        optional_user, sha256)
 from .style import router as style_router
 from .rules import router as rules_router
+from .library import router as library_router
 from .verify_page import verify_html
 
 logging.basicConfig(level=logging.INFO)
 app = FastAPI(title="Global-Proof API", version="1.0.0", docs_url="/docs", redoc_url=None)
 app.include_router(style_router)
 app.include_router(rules_router)
+app.include_router(library_router)
 app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins, allow_credentials=False,
                    allow_methods=["*"], allow_headers=["*"])
 

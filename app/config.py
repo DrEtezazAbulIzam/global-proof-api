@@ -31,6 +31,8 @@ class Settings:
     admin_password = _env("ADMIN_PASSWORD")
     # Android updates: the build on GitHub sends each new signed APK here with this token
     app_upload_token = _env("APP_UPLOAD_TOKEN")
+    library_dir = _env("LIBRARY_DIR", str(Path(__file__).resolve().parents[1] / "library"))   # the users' checked files
+    library_max_mb = int(_env("LIBRARY_MAX_MB", "60"))
     releases_dir = _env("RELEASES_DIR", str(Path(__file__).resolve().parents[1] / "releases"))   # Android updates: the project's releases/ folder   # creates the administrator account on start if it does not exist
     # set RATE_LIMIT=0 only in tests
     rate_limit = _env("RATE_LIMIT", "1") != "0"
