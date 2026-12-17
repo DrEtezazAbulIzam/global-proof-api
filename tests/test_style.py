@@ -138,3 +138,28 @@ def test_verify_only_job(c, monkeypatch):
     v = {x["id"]: x["real"] for x in r["results"] if x.get("type") == "verdict"}
     assert len(v) == 10
     assert v["f0"] is True and v["f1"] is False and v["f7"] is True and v["f9"] is True  # f7/f9: no answer, kept
+
+
+def test_verdicts_before_the_job_ends(c, monkeypatch):
+    """The device's findings are judged first; their verdicts are readable while levels 3-4 still run."""
+    from app import style, llm
+    from app.db import SessionLocal, StyleJob
+    tok = signup(c, "verdicts@example.com")
+    monkeypatch.setattr(llm, "verify_findings", lambda items, d: [{"type": "verdict", "id": it["id"], "real": False} for it in items])
+    seen = {}
+
+    def slow_style(pid, text, lang, dialect):
+        with SessionLocal() as db:
+            seen.update(style.job_out(db.get(StyleJob, jid)))
+        return []
+    monkeypatch.setattr(llm, "check_style", slow_style)
+    r = c.post("/style/jobs", json={"paragraphs": [{"id": 0, "text": "This is a paragraph with enough words to be styled here."}],
+                                    "levels": [3], "lang": "en", "dialect": "us", "consent": True,
+                                    "verify": [{"id": "f1", "sentence": "Aleppo, Aleppo.", "problem": "Aleppo, Aleppo", "suggestion": "Aleppo"}]},
+               headers=auth(tok))
+    jid = r.json()["id"]
+    with SessionLocal() as db:
+        style._claim(db)
+    style.process(jid)
+    assert seen["status"] == "running" and seen["verified"] is True
+    assert seen["results"] == [{"type": "verdict", "id": "f1", "real": False}]

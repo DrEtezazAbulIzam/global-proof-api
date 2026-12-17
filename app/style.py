@@ -54,7 +54,9 @@ class JobIn(BaseModel):
 
 def job_out(j: StyleJob, with_results: bool = True) -> dict:
     return {"id": j.id, "status": j.status, "progress": j.progress, "total": j.total, "levels": j.levels,
-            "error": j.error, "results": j.results if with_results and j.status == "done" else []}
+            "error": j.error, "verified": bool(j.verified) or j.status == "done",
+            # the verdicts come as soon as they are ready, so the app can show the findings already judged
+            "results": j.results if with_results and (j.status == "done" or j.verified) else []}
 
 
 @router.get("/health")
@@ -166,6 +168,12 @@ def process(job_id: str) -> None:
                 log.warning("verify batch failed in job %s", job_id)
             if not step():
                 return
+        with SessionLocal() as db:
+            j = db.get(StyleJob, job_id)
+            if not j:
+                return
+            j.results, j.verified, j.updated_at = list(results), True, now()
+            db.commit()
         if 2 in levels:
             prev = ""
             for p in paras:

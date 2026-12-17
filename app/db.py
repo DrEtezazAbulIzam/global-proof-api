@@ -176,6 +176,7 @@ class StyleJob(Base):
     total: Mapped[int] = mapped_column(Integer, default=0)
     results: Mapped[list] = mapped_column(JSON, default=list)
     error: Mapped[str] = mapped_column(String(200), default="")
+    verified: Mapped[bool] = mapped_column(Boolean, default=False)   # the device's findings were judged (results hold the verdicts)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
@@ -188,7 +189,8 @@ ADDED_COLUMNS = [("users", "signature", "TEXT"), ("users", "scoring", "JSON"), (
                  ("users", "deleted_at", "TIMESTAMP WITH TIME ZONE"),
                  ("users", "report_prefs", "JSON"), ("users", "approved", "BOOLEAN DEFAULT TRUE"),
                  ("reports", "check_seconds", "INTEGER"), ("reports", "server_seconds", "INTEGER"),
-                 ("reports", "check_platform", "VARCHAR(20)"), ("reports", "feedback", "JSON")]
+                 ("reports", "check_platform", "VARCHAR(20)"), ("reports", "feedback", "JSON"),
+                 ("style_jobs", "verified", "BOOLEAN DEFAULT FALSE")]
 
 
 def init_db() -> None:
