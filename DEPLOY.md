@@ -143,9 +143,8 @@ Check: `curl https://global-proof.elcdt.com/api/app/latest` shows the latest ver
 
 ## Grammar rules (LanguageTool)
 
-LanguageTool (LGPL-2.1, unmodified) is part of the API image: its jars are fetched from Maven Central when the
-image is built, and the `worker` container starts it on port 8010 (inside Docker only). Nothing to do on a normal
+LanguageTool (LGPL-2.1, unmodified) is part of the API image: its jars are in `languagetool/lib` (the server
+cannot reach Maven Central), and the `worker` container starts it on port 8010 (inside Docker only). Nothing to do on a normal
 `docker compose up -d --build`. Check: `curl -s 127.0.0.1:8000/rules/health` → `{"available": true}` (about a
-minute after the worker starts). If the server cannot reach Maven Central the image still builds and the rules
-check stays unavailable; `docker compose exec worker cat /tmp/languagetool.log` shows why. Memory:
+minute after the worker starts). If it is unavailable, `docker compose exec worker cat /tmp/languagetool.log` shows why. Memory:
 `LANGUAGETOOL_MEMORY` in `.env` (default 2g).

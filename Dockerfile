@@ -1,13 +1,6 @@
 # Global-Proof API: docker compose up -d --build  ->  127.0.0.1:8000
 
-# LanguageTool's jars (grammar rules, LGPL, unmodified). If they cannot be fetched, the image still builds and the
-# rules check is simply unavailable (the app then keeps the device findings and the AI review).
-FROM maven:3.9-eclipse-temurin-21 AS languagetool
-WORKDIR /lt
-COPY lt-pom.xml pom.xml
-RUN mvn -q -B org.apache.maven.plugins:maven-dependency-plugin:3.6.1:copy-dependencies -DoutputDirectory=/lt/lib \
-    || (echo "LanguageTool not fetched: rules check unavailable" && mkdir -p /lt/lib)
-
+# Java for LanguageTool (its jars are in languagetool/lib, see languagetool/README.md)
 FROM eclipse-temurin:21-jre AS jre
 
 FROM python:3.12-slim
@@ -18,7 +11,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY app ./app
 # Java and LanguageTool, started by the worker container (see docker-compose.yml)
 COPY --from=jre /opt/java/openjdk /opt/java
-COPY --from=languagetool /lt/lib /opt/languagetool
+COPY languagetool/lib /opt/languagetool
 COPY start-worker.sh /srv/start-worker.sh
 RUN useradd --system --uid 10001 globalproof && mkdir -p /releases && chown globalproof /releases
 USER globalproof
