@@ -51,7 +51,7 @@ jobs:
             done | sort -u | grep -Ev "/(libc|libm|libdl|libpthread|librt|ld-linux)[.-]" | while read -r lib; do
               cp -L "$lib" /out/grobid/syslib/
             done
-            cp -r /etc/fonts /out/grobid/syslib/fonts
+            cp -rL /etc/fonts /out/grobid/syslib/fonts
             LD_LIBRARY_PATH=/out/grobid/syslib /out/grobid/grobid-home/pdfalto/lin-64/pdfalto -v || true
           '
           ls -la /tmp/out/grobid/syslib

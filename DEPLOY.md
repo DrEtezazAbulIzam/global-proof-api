@@ -155,4 +155,4 @@ Every checked file and its saved check are kept per account in the `global-proof
 
 ## GROBID (the structure of a paper)
 
-The `grobid` service (`grobid/grobid:0.9.1-crf`, about 500 MB, CPU only, up to 4 GB of memory) reads the structure of each PDF: prose paragraphs, authors, affiliations, references, captions. The app proofreads only the prose. `GET /api/zones/health` says whether it is up; if it is not, the app uses its own filters.
+GROBID 0.9.1 (CRF models, CPU only, up to 3 GB of memory: `GROBID_MEMORY`) is inside the API image, from `grobid/parts` in this repository (built by the "GROBID bundle" workflow, nothing downloaded on the server). It reads the structure of each PDF: prose paragraphs, authors, affiliations, references, captions. The app proofreads only the prose. `GET /api/zones/health` says whether it is up; if it is not, the app uses its own filters.
