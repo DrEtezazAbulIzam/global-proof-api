@@ -36,6 +36,59 @@ GRAMMAR_SCHEMA = {
     "required": ["errors"],
 }
 
+CLARITY_SCHEMA = {
+    "type": "object",
+    "properties": {"flags": {"type": "array", "maxItems": 4, "items": {
+        "type": "object",
+        "properties": {
+            "n": {"type": "integer"},
+            "original": {"type": "string"},
+            "suggestion": {"type": "string"},
+            "explanation": {"type": "string"},
+        },
+        "required": ["n", "original", "suggestion", "explanation"],
+    }}},
+    "required": ["flags"],
+}
+CLARITY_BATCH = 4
+
+
+def clarity_prompt(paragraphs: list[str], lang: str, dialect: str) -> list[dict]:
+    numbered = "\n\n".join(f"[{i + 1}] {p[:1500]}" for i, p in enumerate(paragraphs))
+    return [
+        {"role": "system", "content": (
+            "You are a senior English copy editor doing a MEDIUM edit (Einsohn; Editors Canada): the spelling and grammar "
+            f"are already corrected. The text is {DIALECT_NAME.get(dialect, 'American')} English, from an academic paper. "
+            "Point out ONLY sentences that are ambiguous (can be read two ways) or so awkward that a reader must read them "
+            "twice. Most paragraphs have none: return an empty list for them. Never flag a sentence only to rephrase it, "
+            "never flag names, numbers, references, headings or captions. At most one flag per paragraph. "
+            "'n' is the paragraph number; 'original' is copied EXACTLY from it (the sentence or the phrase); 'suggestion' "
+            "keeps the author's meaning and words as far as possible; "
+            f"'explanation' is one short sentence in {LANG_NAME.get(lang, 'English')} saying why it is unclear. JSON only."
+        )},
+        {"role": "user", "content": numbered},
+    ]
+
+
+def check_clarity(paragraphs: list[dict], lang: str, dialect: str) -> list[dict]:
+    """Medium edit: ambiguous or awkward sentences in a few paragraphs, as suggestions (the author decides)."""
+    ans = chat(clarity_prompt([p["text"] for p in paragraphs], lang, dialect), CLARITY_SCHEMA, max_tokens=500)
+    out = []
+    for it in ans.get("flags") or []:
+        k = int(it.get("n", 0) or 0) - 1
+        if not 0 <= k < len(paragraphs):
+            continue
+        p = paragraphs[k]
+        orig, sug = str(it.get("original", "")), str(it.get("suggestion", "")).strip()
+        i = _find(p["text"], orig)
+        if i < 0 or not sug or sug.strip('. ') == orig.strip().strip('. '):
+            continue
+        orig = p["text"][i:i + len(orig.strip().strip('"“”'))]
+        out.append({"paragraph": p["id"], "start": i, "end": i + len(orig), "level": 2, "kind": "clarity",
+                    "problem": orig, "suggestion": sug, "note": str(it.get("explanation", ""))[:300]})
+    return out
+
+
 STYLE_SCHEMA = {
     "type": "object",
     "properties": {"issues": {"type": "array", "maxItems": 3, "items": {

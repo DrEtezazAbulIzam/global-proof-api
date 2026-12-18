@@ -81,26 +81,24 @@ def test_filter_keeps_only_real_rewording():
 GPARA = "Last year our clinic introduced a new form. After six months, the number of incomplete referrals falls by half."
 
 
-def fake_grammar(messages, schema, max_tokens=700):
-    if "proofreader" in messages[0]["content"]:
-        return {"errors": [
-            {"original": "falls", "correction": "fell", "kind": "tense"},
-            {"original": "Last year", "correction": "last year", "kind": "word-choice"},       # capitals only: dropped
-            {"original": "not in the text", "correction": "x", "kind": "tense"},               # invented: dropped
-            {"original": "our clinic introduced a new form", "correction": "a completely different sentence was written here by the model",
-             "kind": "word-choice"},                                                           # a rewrite: dropped
+def fake_clarity(messages, schema, max_tokens=700):
+    if "MEDIUM edit" in messages[0]["content"]:
+        return {"flags": [
+            {"n": 1, "original": "our clinic introduced a new form", "suggestion": "our clinic introduced a new intake form",
+             "explanation": "unclear which form"},
+            {"n": 1, "original": "not in the text", "suggestion": "x", "explanation": "invented"},   # not in the paragraph: dropped
+            {"n": 9, "original": "falls", "suggestion": "fell", "explanation": "no such paragraph"},  # wrong number: dropped
         ]}
     return fake_chat(messages, schema, max_tokens)
 
 
-def test_contextual_grammar_with_advanced_analysis(c, monkeypatch):
-    monkeypatch.setattr(llm, "chat", fake_grammar)
-    tok = signup(c, "grammar@example.com")
-    body = {"paragraphs": [{"id": 0, "text": GPARA}], "levels": [2, 3], "lang": "ar", "dialect": "us", "consent": True}
+def test_medium_edit_flags_unclear_sentences(c, monkeypatch):
+    """Level 2 on the server is the medium edit: only ambiguous or awkward sentences, as suggestions."""
+    monkeypatch.setattr(llm, "chat", fake_clarity)
+    tok = signup(c, "medium@example.com")
+    body = {"paragraphs": [{"id": 0, "text": GPARA}], "levels": [2], "lang": "ar", "dialect": "us", "consent": True}
     j = c.post("/style/jobs", json=body, headers=auth(tok)).json()
-    assert j["levels"] == [2, 3] and j["total"] == 2
-    # level 2 alone never goes to the server: the document stays on the device
-    assert c.post("/style/jobs", json={**body, "levels": [2]}, headers=auth(tok)).status_code == 400
+    assert j["levels"] == [2] and j["total"] == 1
     from app.db import SessionLocal
     with SessionLocal() as db:
         while (x := style._claim(db)) and x.id != j["id"]:
@@ -108,7 +106,7 @@ def test_contextual_grammar_with_advanced_analysis(c, monkeypatch):
     style.process(j["id"])
     r = c.get(f"/style/jobs/{j['id']}", headers=auth(tok)).json()
     g = [x for x in r["results"] if x["level"] == 2]
-    assert len(g) == 1 and GPARA[g[0]["start"]:g[0]["end"]] == "falls" and g[0]["suggestion"] == "fell" and g[0]["kind"] == "tense"
+    assert len(g) == 1 and g[0]["kind"] == "clarity" and GPARA[g[0]["start"]:g[0]["end"]] == "our clinic introduced a new form"
 
 
 def test_is_grammatical():

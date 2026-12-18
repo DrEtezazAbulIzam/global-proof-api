@@ -74,9 +74,8 @@ def health() -> dict:
 def create_job(body: JobIn, user: ME, db: DB) -> dict:
     if not body.consent:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "consent_required")
+    # 2: the medium edit (ambiguous or awkward sentences); 3-4: the heavy edit (style rewrites, structure)
     levels = sorted({lv for lv in body.levels if lv in (2, 3, 4)})
-    if not any(lv in (3, 4) for lv in levels):
-        levels = []  # the contextual grammar check comes only with the advanced analysis
     paras = [p.model_dump() for p in body.paragraphs if p.text.strip()] if levels else []
     verify = [c.model_dump() for c in body.verify]
     if not (levels and paras) and not verify:
@@ -87,7 +86,7 @@ def create_job(body: JobIn, user: ME, db: DB) -> dict:
         StyleJob.user_id == user.id, StyleJob.status.in_(("queued", "running"))))
     if active >= settings.style_jobs_per_user:
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "busy")
-    total = (len([p for p in paras if len(p["text"].split()) >= 5]) if 2 in levels else 0) \
+    total = (-(-len([p for p in paras if len(p["text"].split()) >= 8]) // llm.CLARITY_BATCH) if 2 in levels else 0) \
         + (len([p for p in paras if len(p["text"].split()) >= 8]) if 3 in levels else 0) + (1 if 4 in levels else 0) \
         + -(-len(verify) // VERIFY_BATCH)
     j = StyleJob(id=secrets.token_hex(16), user_id=user.id, levels=levels, lang=body.lang[:4], dialect=body.dialect[:4],
@@ -175,13 +174,15 @@ def process(job_id: str) -> None:
             j.results, j.verified, j.updated_at = list(results), True, now()
             db.commit()
         if 2 in levels:
-            prev = ""
-            for p in paras:
-                if len(p["text"].split()) >= 5:
-                    results += llm.check_grammar(p["id"], p["text"], dialect, prev)
-                    if not step():
-                        return
-                prev = p["text"]
+            # the medium edit: ambiguous or awkward sentences only, a few paragraphs per request
+            prose = [p for p in paras if len(p["text"].split()) >= 8]
+            for k in range(0, len(prose), llm.CLARITY_BATCH):
+                try:
+                    results += llm.check_clarity(prose[k:k + llm.CLARITY_BATCH], lang, dialect)
+                except Exception:  # noqa: BLE001 - one unclear answer does not end the job
+                    log.warning("clarity batch failed in job %s", job_id)
+                if not step():
+                    return
         if 3 in levels:
             for p in paras:
                 if len(p["text"].split()) < 8:
