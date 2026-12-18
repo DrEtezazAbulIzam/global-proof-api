@@ -1,3 +1,5 @@
+# Tested 2026-12-18: the model counts common misspellings ("antomy", "teh", "splitted") as known words and
+# biomedical entities, so it would hide real errors: it is not used. Kept to repeat the test with a newer model.
 # Puts the scispaCy biomedical model (https://allenai.github.io/scispacy, Apache-2.0) inside this repository
 # (scispacy/), like GROBID and LanguageTool: the server installs it from here, downloading nothing.
 # Run by hand (Actions → "scispaCy bundle" → Run workflow).
