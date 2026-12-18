@@ -168,3 +168,13 @@ def test_clarity_span_runs_past_fig_and_skips_captions():
     t = "The surgeon will see the 5 triangles as seen in Fig. 1 and Fig. 8). Rule 8: a mesh."
     assert llm._whole_sentence(t, 0, "The surgeon will see the 5 triangles as seen in Fig.", "... (Fig. 1 and Fig. 8).").endswith("Fig. 8).")
     assert llm.CAPTION.search("known as the Five Triangles (Color figure online)")
+
+
+def test_medium_suggestions_never_change_meaning_or_run_on():
+    from app import llm
+    o = "More dissection of the pocket is required."
+    assert llm._safe_suggestion(o, "More dissection of the pocket may be required.") is None
+    assert llm._safe_suggestion("It has dramatically increased.", "It has significantly increased.") is None
+    assert llm._safe_suggestion("Mesh reaches the ASIS muscle.", "Mesh reaches the ASIS muscle. On direct repairs, 1 cm is required.") is None
+    assert llm._safe_suggestion("Following we described detailed the rules.", "Following, we described the rules.")
+    assert llm._NOT_PROSE.search("Disclosure Drs Claus C, Furtado M have no conflict of interest.")

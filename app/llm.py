@@ -93,6 +93,48 @@ def _whole_sentence(text: str, i: int, orig: str, sug: str) -> str:
     return orig
 
 
+_NOT_PROSE = re.compile(r"\b(disclosures?|conflicts? of interest|funding|acknowledg(e)?ments?|author contributions|ethic(s|al) approval|"
+                        r"informed consent|data availability|competing interests|corresponding author)\b", re.I)
+_MODALS = ("is", "are", "was", "were", "be", "may", "might", "can", "could", "must", "should", "shall", "will", "would",
+           "not", "no", "never", "cannot", "only", "always")
+
+
+def _sentences(t: str) -> list[str]:
+    """Sentences of a text; an abbreviation (Fig., et al., e.g.) does not end one."""
+    out, cur = [], 0
+    for m in re.finditer(r"[.!?](?=\s+[A-Z(\[]|\s*$)", t):
+        if _ABBR.search(t[cur:m.end()]):
+            continue
+        out.append(t[cur:m.end()].strip())
+        cur = m.end()
+    if t[cur:].strip():
+        out.append(t[cur:].strip())
+    return out
+
+
+def _safe_suggestion(orig: str, sug: str) -> str | None:
+    """The suggestion, cut to the sentences it replaces, or None when it would change the meaning."""
+    so, ss = _sentences(orig), _sentences(sug)
+    # the model sometimes runs on into the next sentence: the extra sentences go (they would be doubled)
+    if len(ss) > max(1, len(so)):
+        sug = " ".join(ss[:max(1, len(so))])
+    if sug.strip(". ") == orig.strip(". "):
+        return None
+    words = lambda t: re.findall(r"[a-z']+", t.lower())
+    wo, ws = words(orig), words(sug)
+    # how sure the sentence is (is required → may be required), and negation, never change
+    if any(wo.count(m) != ws.count(m) for m in _MODALS if m not in ("is", "are", "was", "were", "be")) or \
+            (("may" in ws or "might" in ws or "can" in ws) and wo.count("is") + wo.count("are") > ws.count("is") + ws.count("are")):
+        return None
+    # "significant" means a statistical result in a paper: never brought in
+    if any(w.startswith("significant") for w in ws) and not any(w.startswith("significant") for w in wo):
+        return None
+    # never anything the author did not write: numbers, figures, references
+    if set(re.findall(r"\d+(?:\.\d+)?", sug)) - set(re.findall(r"\d+(?:\.\d+)?", orig)):
+        return None
+    return sug
+
+
 def check_clarity(paragraphs: list[dict], lang: str, dialect: str) -> list[dict]:
     """Medium edit: ambiguous or awkward sentences in a few paragraphs, as suggestions (the author decides)."""
     ans = chat(clarity_prompt([p["text"] for p in paragraphs], lang, dialect), CLARITY_SCHEMA, max_tokens=900)
@@ -110,8 +152,11 @@ def check_clarity(paragraphs: list[dict], lang: str, dialect: str) -> list[dict]
         if CAPTION.search(orig):
             continue  # a figure caption, not prose
         orig = _whole_sentence(p["text"], i, orig, sug)
-        # never anything the author did not write: numbers, figures, references
-        if set(re.findall(r"\d+(?:\.\d+)?", sug)) - set(re.findall(r"\d+(?:\.\d+)?", orig)):
+        # disclosures, funding, acknowledgements: names and formal statements, not prose to edit
+        if _NOT_PROSE.search(orig) or _NOT_PROSE.search(p["text"][:120]):
+            continue
+        sug = _safe_suggestion(orig, sug)
+        if sug is None:
             continue
         out.append({"paragraph": p["id"], "start": i, "end": i + len(orig), "level": 2, "kind": "clarity",
                     "problem": orig, "suggestion": sug, "note": str(it.get("explanation", ""))[:300]})
