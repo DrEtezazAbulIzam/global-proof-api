@@ -12,11 +12,25 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      library-perms:
+        condition: service_completed_successfully
     ports:
       - "127.0.0.1:8000:8000"   # the server's Nginx forwards /api/ and /verify/ here
     volumes:
       - global-proof-releases:/releases    # Android app updates (only the latest APK is kept, ~30 MB)
       - global-proof-library:/library      # the library: users' checked files and their saved checks
+
+  # the library volume was created owned by root: the API (user globalproof) could not write the users' files.
+  # Runs once at each start, from the API's own image, and gives the folder to that user.
+  library-perms:
+    build: .
+    image: global-proof-api
+    container_name: global-proof-library-perms
+    restart: "no"
+    user: "0:0"
+    entrypoint: ["sh", "-c", "chown -R 10001 /library"]
+    volumes:
+      - global-proof-library:/library
 
   # levels 3-4: processes jobs one at a time with the local model
   worker:
