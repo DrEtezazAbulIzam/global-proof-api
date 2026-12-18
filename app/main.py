@@ -329,7 +329,7 @@ def device_id_from(authorization: str | None) -> int | None:
 
 # ------------------------------------------------------------------ routes
 # changes with every update that matters, so anyone can see which version the server runs
-API_VERSION = "2026-12-17.4"
+API_VERSION = "2026-12-18.1"
 
 
 @app.get("/health")
