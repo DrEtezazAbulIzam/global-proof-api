@@ -1,0 +1,55 @@
+# Puts the scispaCy biomedical model (https://allenai.github.io/scispacy, Apache-2.0) inside this repository
+# (scispacy/), like GROBID and LanguageTool: the server installs it from here, downloading nothing.
+# Run by hand (Actions → "scispaCy bundle" → Run workflow).
+name: scispaCy bundle
+
+on:
+  workflow_dispatch:
+    inputs:
+      model:
+        description: model package
+        default: en_core_sci_md-0.5.4
+
+permissions:
+  contents: write
+
+jobs:
+  bundle:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Download the model and check it loads with spaCy alone
+        run: |
+          curl -fsSL -o "/tmp/${{ inputs.model }}.tar.gz" "https://s3-us-west-2.amazonaws.com/ai2-s2-scispacy/releases/v0.5.4/${{ inputs.model }}.tar.gz"
+          ls -la /tmp/*.tar.gz
+          pip install -q "spacy>=3.7.4,<3.8"
+          pip install -q --no-deps "/tmp/${{ inputs.model }}.tar.gz"
+          pip freeze | grep -i -E "spacy|en-core|en_core"
+          python - <<'EOF'
+          import spacy, time
+          t = time.time()
+          nlp = spacy.load("en_core_sci_md")
+          print("loaded in", round(time.time() - t, 1), "s; pipes:", nlp.pipe_names, "vectors:", nlp.vocab.vectors.shape)
+          words = ["antomy", "anatomy", "Myopectineal", "myopectineal", "preperitoneal", "laparoscopic", "cholecystectomy",
+                   "splitted", "pube", "pubis", "specially", "iliopubic", "seroma", "obliterated", "TAPP", "subdivided", "teh"]
+          for w in words:
+              print(f"{w:18} vector={nlp.vocab.has_vector(w)!s:5} lower={nlp.vocab.has_vector(w.lower())}")
+          doc = nlp("Important recent contributions have been the critical view of the Myopectineal Orifice and the posterior view of the antomy of the groin. The iliopubic tract and the pube were exposed.")
+          print("entities:", [(e.text, e.start_char) for e in doc.ents])
+          EOF
+
+      - name: Into the repository, in parts under 90 MB
+        run: |
+          rm -rf scispacy && mkdir -p scispacy
+          split -b 90m -d -a 2 "/tmp/${{ inputs.model }}.tar.gz" "scispacy/${{ inputs.model }}.tar.gz."
+          (cd scispacy && sha256sum ${{ inputs.model }}.tar.gz.* > SHA256SUMS && echo "${{ inputs.model }}" > MODEL)
+          du -sh scispacy
+          git config user.name Global-Proof
+          git config user.email global-proof@users.noreply.github.com
+          git add scispacy
+          git commit -m "scispaCy model ${{ inputs.model }} (biomedical vocabulary and entities)"
+          git push
