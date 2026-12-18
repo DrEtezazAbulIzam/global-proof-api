@@ -136,13 +136,13 @@ def verify_prompt(items: list[dict], dialect: str) -> list[dict]:
         {"role": "system", "content": (
             "You are a senior English copy editor checking the work of an automatic proofreader on an academic paper. "
             f"The paper is in {DIALECT_NAME.get(dialect, 'American')} English. For each numbered item, decide whether the "
-            "flagged words are really an error in that sentence and the suggestion really fixes it. "
-            "Answer error=false when the original is correct English (a technical term, a name, a correct but less common "
-            "construction, a heading or text broken by the page layout), or when the suggestion would make it wrong. "
-            "Names of people, places and institutions, author lists, affiliations and addresses, e-mail addresses, "
-            "references and acknowledgements are never errors: a repeated word there is intended (\"Aleppo, Aleppo\" is "
-            "the city and then the province; the same university repeated for each author is correct). "
-            "Answer error=true only for a real mistake. Give one verdict per item, using its number n. JSON only."
+            "flagged words are really an error in that sentence. The automatic proofreader is usually right: keep "
+            "error=true unless you are sure it is wrong. Answer error=false ONLY when: the flagged text is a name of a "
+            "person, place or institution, an author list, an affiliation, an address, an e-mail, a reference entry or a "
+            "heading/caption broken by the page layout; or it is a correct technical term; or the original is clearly "
+            "correct English and the suggestion would change the meaning or make it wrong. A misspelled word, a missing "
+            "word, a wrong word form or a wrong preposition is a real error (error=true). "
+            "Give one verdict per item, using its number n. JSON only."
         )},
         {"role": "user", "content": listing},
     ]
