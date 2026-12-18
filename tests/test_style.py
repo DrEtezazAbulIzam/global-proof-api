@@ -161,3 +161,10 @@ def test_verdicts_before_the_job_ends(c, monkeypatch):
     style.process(jid)
     assert seen["status"] == "running" and seen["verified"] is True
     assert seen["results"] == [{"type": "verdict", "id": "f1", "real": False}]
+
+
+def test_clarity_span_runs_past_fig_and_skips_captions():
+    from app import llm
+    t = "The surgeon will see the 5 triangles as seen in Fig. 1 and Fig. 8). Rule 8: a mesh."
+    assert llm._whole_sentence(t, 0, "The surgeon will see the 5 triangles as seen in Fig.", "... (Fig. 1 and Fig. 8).").endswith("Fig. 8).")
+    assert llm.CAPTION.search("known as the Five Triangles (Color figure online)")

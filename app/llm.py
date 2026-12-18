@@ -38,7 +38,7 @@ GRAMMAR_SCHEMA = {
 
 CLARITY_SCHEMA = {
     "type": "object",
-    "properties": {"flags": {"type": "array", "maxItems": 4, "items": {
+    "properties": {"flags": {"type": "array", "maxItems": 8, "items": {
         "type": "object",
         "properties": {
             "n": {"type": "integer"},
@@ -59,20 +59,43 @@ def clarity_prompt(paragraphs: list[str], lang: str, dialect: str) -> list[dict]
         {"role": "system", "content": (
             "You are a senior English copy editor doing a MEDIUM edit (Einsohn; Editors Canada): the spelling and grammar "
             f"are already corrected. The text is {DIALECT_NAME.get(dialect, 'American')} English, from an academic paper. "
-            "Point out ONLY sentences that are ambiguous (can be read two ways) or so awkward that a reader must read them "
-            "twice. Most paragraphs have none: return an empty list for them. Never flag a sentence only to rephrase it, "
-            "never flag names, numbers, references, headings or captions. At most one flag per paragraph. "
-            "'n' is the paragraph number; 'original' is copied EXACTLY from it (the sentence or the phrase); 'suggestion' "
-            "keeps the author's meaning and words as far as possible; "
+            "Point out ONLY sentences that are ambiguous (can be read two ways), so awkward that a reader must read them "
+            "twice, or that still have a grammar or wording error. Most paragraphs have none: return an empty list for them. "
+            "Never flag a sentence only to rephrase it, never flag names, numbers, references, headings or figure captions. "
+            "At most two flags per paragraph. 'n' is the paragraph number; 'original' is copied EXACTLY from it and is the "
+            "WHOLE sentence (an abbreviation such as Fig., et al., e.g., i.e. does not end a sentence); 'suggestion' is the "
+            "same sentence with the smallest change that fixes it: keep the author's words and meaning, never add facts, "
+            "numbers, figures or references that are not in the original; "
             f"'explanation' is one short sentence in {LANG_NAME.get(lang, 'English')} saying why it is unclear. JSON only."
         )},
         {"role": "user", "content": numbered},
     ]
 
 
+CAPTION = re.compile(r"\(colou?r figure online\)|^\s*(fig\.?|figure|table)\s*\d", re.I)
+_ABBR = re.compile(r"(?:\b(?:Fig|Figs|Eq|Ref|Refs|No|Vol|pp?|vs|ca|approx|al|e\.g|i\.e|ie|cf|Dr|Mr|Mrs|Ms|Prof|St)\.)\s*$", re.I)
+
+
+def _whole_sentence(text: str, i: int, orig: str, sug: str) -> str:
+    """The model sometimes stops at an abbreviation ("as seen in Fig."): the span runs on to the sentence's real end
+    when the suggestion goes on past it (its last word is in the text that follows)."""
+    end = i + len(orig)
+    if not _ABBR.search(text[i:end]) and orig.rstrip()[-1:] in ".!?":
+        return orig
+    rest = text[end:end + 400]
+    for m in re.finditer(r"[.!?](?=\s+[A-Z(\[]|\s*$)", rest):
+        if _ABBR.search(text[i:end + m.end()]):
+            continue
+        last = re.findall(r"[A-Za-z0-9]+", sug)[-1:]
+        if last and re.search(rf"\b{re.escape(last[0])}\b", rest[:m.end()], re.I):
+            return text[i:end + m.end()]
+        break
+    return orig
+
+
 def check_clarity(paragraphs: list[dict], lang: str, dialect: str) -> list[dict]:
     """Medium edit: ambiguous or awkward sentences in a few paragraphs, as suggestions (the author decides)."""
-    ans = chat(clarity_prompt([p["text"] for p in paragraphs], lang, dialect), CLARITY_SCHEMA, max_tokens=500)
+    ans = chat(clarity_prompt([p["text"] for p in paragraphs], lang, dialect), CLARITY_SCHEMA, max_tokens=900)
     out = []
     for it in ans.get("flags") or []:
         k = int(it.get("n", 0) or 0) - 1
@@ -84,6 +107,12 @@ def check_clarity(paragraphs: list[dict], lang: str, dialect: str) -> list[dict]
         if i < 0 or not sug or sug.strip('. ') == orig.strip().strip('. '):
             continue
         orig = p["text"][i:i + len(orig.strip().strip('"“”'))]
+        if CAPTION.search(orig):
+            continue  # a figure caption, not prose
+        orig = _whole_sentence(p["text"], i, orig, sug)
+        # never anything the author did not write: numbers, figures, references
+        if set(re.findall(r"\d+(?:\.\d+)?", sug)) - set(re.findall(r"\d+(?:\.\d+)?", orig)):
+            continue
         out.append({"paragraph": p["id"], "start": i, "end": i + len(orig), "level": 2, "kind": "clarity",
                     "problem": orig, "suggestion": sug, "note": str(it.get("explanation", ""))[:300]})
     return out
