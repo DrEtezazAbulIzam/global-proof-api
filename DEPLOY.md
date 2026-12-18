@@ -152,3 +152,7 @@ minute after the worker starts). If it is unavailable, `docker compose exec api 
 ## The library (users' checked files)
 
 Every checked file and its saved check are kept per account in the `global-proof-library` volume (`/library` in the api container), so every device of the account sees them. Back it up with the database. `LIBRARY_MAX_MB` (default 60) limits one PDF.
+
+## GROBID (the structure of a paper)
+
+The `grobid` service (`grobid/grobid:0.9.1-crf`, about 500 MB, CPU only, up to 4 GB of memory) reads the structure of each PDF: prose paragraphs, authors, affiliations, references, captions. The app proofreads only the prose. `GET /api/zones/health` says whether it is up; if it is not, the app uses its own filters.

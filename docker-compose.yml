@@ -9,6 +9,7 @@ services:
       DATABASE_URL: postgresql+psycopg://globalproof:${POSTGRES_PASSWORD}@db:5432/globalproof
       RELEASES_DIR: /releases
       LIBRARY_DIR: /library
+      GROBID_URL: http://grobid:8070
     depends_on:
       db:
         condition: service_healthy
@@ -17,6 +18,17 @@ services:
     volumes:
       - global-proof-releases:/releases    # Android app updates (only the latest APK is kept, ~30 MB)
       - global-proof-library:/library      # the library: users' checked files and their saved checks
+
+  # GROBID: reads the structure of a scientific PDF (authors, affiliations, references, captions, paragraphs),
+  # so only the paper's own prose is proofread. Lightweight CPU image (~500 MB), only reachable inside Docker.
+  grobid:
+    image: grobid/grobid:0.9.1-crf
+    container_name: global-proof-grobid
+    restart: unless-stopped
+    init: true
+    ulimits:
+      core: 0
+    mem_limit: 4g
 
   # levels 3-4: processes jobs one at a time with the local model
   worker:
