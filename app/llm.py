@@ -99,6 +99,15 @@ _MODALS = ("is", "are", "was", "were", "be", "may", "might", "can", "could", "mu
            "not", "no", "never", "cannot", "only", "always")
 
 
+_FUNCTION_WORDS = {"that", "which", "this", "these", "those", "with", "from", "into", "onto", "upon", "than", "then",
+                   "also", "very", "such", "were", "have", "been", "being", "there", "their", "they", "them", "what",
+                   "when", "where", "while", "whom", "whose", "about", "order", "thus", "hence", "however", "therefore",
+                   "both", "either", "neither", "each", "some", "more", "most", "only", "just", "even", "much", "many",
+                   "does", "done", "made", "make", "will", "would", "could", "should", "might", "must", "shall"}
+_MEDICAL = re.compile(r"(ectomy|otomy|ostomy|plasty|pexy|iasis|itis|osis|emia|aemia|algia|pathy|scopy|scopic|oma|"
+                      r"plegia|rrhaphy|rrhea|rrhoea|uria|cele|stasis|genesis|trophy|megaly)$")
+
+
 def _sentences(t: str) -> list[str]:
     """Sentences of a text; an abbreviation (Fig., et al., e.g.) does not end one."""
     out, cur = [], 0
@@ -126,6 +135,17 @@ def _safe_suggestion(orig: str, sug: str) -> str | None:
     if any(wo.count(m) != ws.count(m) for m in _MODALS if m not in ("is", "are", "was", "were", "be")) or \
             (("may" in ws or "might" in ws or "can" in ws) and wo.count("is") + wo.count("are") > ws.count("is") + ws.count("are")):
         return None
+    # nothing the author said is dropped: a word with meaning (an operation, a disease, a measure) may be reworded
+    # but not deleted ("ventral hernia repair, appendectomy, and antireflux surgery" → without appendectomy)
+    import difflib
+    # (a misplaced adverb or participle may go: "we described detailed the rules", "has dramatically increased")
+    content = lambda w: len(w) >= 4 and w not in _FUNCTION_WORDS and not re.search(r"(ly|ed)$", w)
+    for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, wo, ws, autojunk=False).get_opcodes():
+        if op in ("delete", "replace") and sum(map(content, wo[i1:i2])) > sum(map(content, ws[j1:j2])):
+            return None
+    # medical terms stay as the author wrote them (cholelithiasis is not "gallstones")
+    if any(_MEDICAL.search(w) and w not in ws for w in wo):
+        return None
     # "significant" means a statistical result in a paper: never brought in
     if any(w.startswith("significant") for w in ws) and not any(w.startswith("significant") for w in wo):
         return None
@@ -152,6 +172,11 @@ def check_clarity(paragraphs: list[dict], lang: str, dialect: str) -> list[dict]
         if CAPTION.search(orig):
             continue  # a figure caption, not prose
         orig = _whole_sentence(p["text"], i, orig, sug)
+        # a piece of a sentence (cut at the end of a column or a page, "Unlike laparoscopic cholecystec-"):
+        # the rest of it is elsewhere, so nothing is suggested
+        cut_off = p["text"].rstrip().endswith(orig.strip()) and not re.search(r"[.!?:][\"'”’)\]]*$", orig.strip())
+        if cut_off or orig.strip().endswith("-"):
+            continue
         # disclosures, funding, acknowledgements: names and formal statements, not prose to edit
         if _NOT_PROSE.search(orig) or _NOT_PROSE.search(p["text"][:120]):
             continue

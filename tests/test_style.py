@@ -178,3 +178,12 @@ def test_medium_suggestions_never_change_meaning_or_run_on():
     assert llm._safe_suggestion("Mesh reaches the ASIS muscle.", "Mesh reaches the ASIS muscle. On direct repairs, 1 cm is required.") is None
     assert llm._safe_suggestion("Following we described detailed the rules.", "Following, we described the rules.")
     assert llm._NOT_PROSE.search("Disclosure Drs Claus C, Furtado M have no conflict of interest.")
+
+
+def test_medium_keeps_content_terms_and_whole_sentences():
+    from app import llm
+    o = "Mortality is comparable to that of ventral hernia repair, appendectomy, and antireflux surgery."
+    assert llm._safe_suggestion(o, "Mortality is comparable to that of ventral hernia repair and antireflux surgery.") is None
+    assert llm._safe_suggestion("Cholecystectomy for cholelithiasis.", "Cholecystectomy for gallstones.") is None
+    assert llm._safe_suggestion("We examined only elective operations, except for appendectomy.",
+                                "We examined only elective operations, excluding appendectomy.")
