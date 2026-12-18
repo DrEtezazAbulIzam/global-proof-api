@@ -1,0 +1,71 @@
+# Builds GROBID (https://github.com/grobidOrg/grobid, Apache-2.0) once and puts it inside this repository (grobid/),
+# like LanguageTool's jars: the server then needs nothing from Docker Hub or Maven to run it.
+# Run by hand (Actions → "GROBID bundle" → Run workflow); it commits grobid/parts/* and grobid/SHA256SUMS.
+name: GROBID bundle
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: GROBID version
+        default: "0.9.1"
+
+permissions:
+  contents: write
+
+jobs:
+  bundle:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Build GROBID (CRF models only, Linux x86-64), as its own Dockerfile.crf does
+        run: |
+          git clone --depth 1 --branch "${{ inputs.version }}" https://github.com/grobidOrg/grobid.git /tmp/g
+          cd /tmp/g
+          rm -rf grobid-home/pdf2xml
+          rm -rf grobid-home/pdfalto/win-* grobid-home/pdfalto/mac-64 grobid-home/pdfalto/mac_arm-64 grobid-home/pdfalto/lin-32 grobid-home/pdfalto/lin_arm-64
+          rm -rf grobid-home/lib/win-* grobid-home/lib/mac-64 grobid-home/lib/mac_arm-64 grobid-home/lib/lin-32 grobid-home/lib/lin_arm-64
+          rm -rf grobid-home/models/*-BidLSTM_*
+          ./gradlew assemble --no-daemon -q
+
+      - name: Lay out grobid-service and grobid-home
+        run: |
+          mkdir -p /tmp/out/grobid && cd /tmp/out/grobid
+          unzip -q /tmp/g/grobid-service/build/distributions/grobid-service-*.zip && mv grobid-service-* grobid-service
+          unzip -q /tmp/g/grobid-home/build/distributions/grobid-home-*.zip
+          chmod -R 755 grobid-home/pdfalto
+
+      - name: The system libraries pdfalto needs, from the same base image as the API (python:3.12-slim)
+        run: |
+          docker run --rm -v /tmp/out:/out python:3.12-slim sh -ec '
+            apt-get update -qq && apt-get install -y -qq --no-install-recommends libfontconfig1 libxml2 >/dev/null
+            mkdir -p /out/grobid/syslib
+            for bin in /out/grobid/grobid-home/pdfalto/lin-64/pdfalto /out/grobid/grobid-home/lib/lin-64/*.so*; do
+              ldd "$bin" 2>/dev/null | awk "/=> \// {print \$3}"
+            done | sort -u | grep -Ev "/(libc|libm|libdl|libpthread|librt|ld-linux)[.-]" | while read -r lib; do
+              cp -L "$lib" /out/grobid/syslib/
+            done
+            cp -r /etc/fonts /out/grobid/syslib/fonts
+            LD_LIBRARY_PATH=/out/grobid/syslib /out/grobid/grobid-home/pdfalto/lin-64/pdfalto -v || true
+          '
+          ls -la /tmp/out/grobid/syslib
+
+      - name: Into the repository, in parts under 90 MB
+        run: |
+          rm -rf grobid/parts && mkdir -p grobid/parts
+          tar -C /tmp/out -czf /tmp/grobid.tar.gz grobid
+          split -b 90m -d -a 2 /tmp/grobid.tar.gz grobid/parts/grobid.tar.gz.
+          (cd grobid && sha256sum parts/* > SHA256SUMS)
+          echo "${{ inputs.version }}" > grobid/VERSION
+          du -sh grobid/parts
+          git config user.name Global-Proof
+          git config user.email global-proof@users.noreply.github.com
+          git add grobid
+          git commit -m "GROBID ${{ inputs.version }} bundle (CRF models, Linux x86-64)"
+          git push
