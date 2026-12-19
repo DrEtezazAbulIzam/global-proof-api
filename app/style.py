@@ -41,6 +41,7 @@ class Candidate(BaseModel):
 
 
 VERIFY_BATCH = 8
+VERIFY_MAX = 40
 
 
 class JobIn(BaseModel):
@@ -77,7 +78,8 @@ def create_job(body: JobIn, user: ME, db: DB) -> dict:
     # 2: the medium edit (ambiguous or awkward sentences); 3-4: the heavy edit (style rewrites, structure)
     levels = sorted({lv for lv in body.levels if lv in (2, 3, 4)})
     paras = [p.model_dump() for p in body.paragraphs if p.text.strip()] if levels else []
-    verify = [c.model_dump() for c in body.verify]
+    # a second opinion on the most doubtful findings only: verifying hundreds took an hour on a long file
+    verify = [c.model_dump() for c in body.verify][:VERIFY_MAX]
     if not (levels and paras) and not verify:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "nothing_to_check")
     if sum(len(p["text"]) for p in paras) > settings.style_max_chars:
@@ -124,7 +126,8 @@ def delete_job(job_id: str, user: ME, db: DB) -> dict:
 # ---------------------------------------------------------------- worker
 
 def _claim(db: Session) -> StyleJob | None:
-    q = select(StyleJob).where(StyleJob.status == "queued").order_by(StyleJob.created_at).limit(1)
+    # the shortest job first: a check of a few pages never waits behind a long book
+    q = select(StyleJob).where(StyleJob.status == "queued").order_by(StyleJob.total, StyleJob.created_at).limit(1)
     if db.bind.dialect.name == "postgresql":
         q = q.with_for_update(skip_locked=True)
     j = db.scalar(q)
