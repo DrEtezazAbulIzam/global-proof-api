@@ -181,6 +181,23 @@ class StyleJob(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
+class CheckJob(Base):
+    """The check itself (levels 1-2) on the server, whenever the device is online: the document's text and positions
+    come in, the findings go out. It goes on when the phone loses its connection; the app reads it when back."""
+    __tablename__ = "check_jobs"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    status: Mapped[str] = mapped_column(String(16), default="queued", index=True)  # queued|running|done|error
+    payload: Mapped[dict | None] = mapped_column(JSON, nullable=True)   # {doc, opt}; None once processed
+    size: Mapped[int] = mapped_column(Integer, default=0)                # characters of text (the shortest first)
+    progress: Mapped[dict] = mapped_column(JSON, default=dict)           # {stage, done, total}
+    results: Mapped[list] = mapped_column(JSON, default=list)
+    model: Mapped[bool] = mapped_column(Boolean, default=True)
+    error: Mapped[str] = mapped_column(String(200), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
 SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
 
 

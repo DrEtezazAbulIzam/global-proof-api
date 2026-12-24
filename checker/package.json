@@ -1,0 +1,10 @@
+{
+  "name": "global-proof-checker",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "harper.js": "3.2.0",
+    "onnxruntime-web": "1.31.1",
+    "@huggingface/transformers": "3.8.1"
+  }
+}

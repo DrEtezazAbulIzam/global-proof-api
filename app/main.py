@@ -21,6 +21,7 @@ from .db import Check, Device, EmailToken, Report, ScoringChange, Setting, Ticke
 from .security import (RateLimit, access_token, admin_user, check_password, current_user, hash_password, new_token,
                        optional_user, sha256)
 from .style import router as style_router
+from .checks import router as checks_router
 from .rules import router as rules_router
 from .library import router as library_router
 from .zones import router as zones_router
@@ -29,6 +30,7 @@ from .verify_page import verify_html
 logging.basicConfig(level=logging.INFO)
 app = FastAPI(title="Global-Proof API", version="1.0.0", docs_url="/docs", redoc_url=None)
 app.include_router(style_router)
+app.include_router(checks_router)
 app.include_router(rules_router)
 app.include_router(library_router)
 app.include_router(zones_router)
@@ -167,14 +169,14 @@ def platform_accounts(db: Session) -> dict:
 
 class ReportSettingsIn(BaseModel):
     """Platform report options set by the administration."""
-    qr: bool = True              # verification QR code on reports by default
+    qr: bool = False             # verification QR code on reports by default (off unless switched on)
     allow_user: bool = True      # reviewers may switch it on or off for themselves
 
 
 def platform_report(db: Session) -> dict:
     row = db.get(Setting, "report")
     v = dict(row.value) if row and row.value else {}
-    return {"qr": v.get("qr", True), "allow_user": v.get("allow_user", True)}
+    return {"qr": v.get("qr", False), "allow_user": v.get("allow_user", True)}
 
 
 class Letterhead(BaseModel):

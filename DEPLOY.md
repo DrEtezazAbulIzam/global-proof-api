@@ -6,7 +6,7 @@ Three repositories run on the server, each as **its own Docker container(s)**:
 
 | repo | containers | port (server only) | serves |
 |---|---|---|---|
-| `global-proof-api` (this repo) | `global-proof-api`, `global-proof-worker`, `global-proof-llm`, `global-proof-db` (PostgreSQL) | `127.0.0.1:8000` | API: accounts, devices, reports, statistics, support, admin, score settings, levels 3-4; public `/verify/` page |
+| `global-proof-api` (this repo) | `global-proof-api`, `global-proof-worker`, `global-proof-checker`, `global-proof-check-worker`, `global-proof-llm`, `global-proof-db` (PostgreSQL) | `127.0.0.1:8000` | API: accounts, devices, reports, statistics, support, admin, score settings, levels 3-4; public `/verify/` page |
 | `global-proof-web` | `global-proof-web` | `127.0.0.1:8081` | public site, web version of the app, model files |
 | `global-proof-dashboard` | `global-proof-dashboard` | `127.0.0.1:8082` | administration site |
 
@@ -67,7 +67,7 @@ curl http://127.0.0.1:8000/health     # -> {"ok":true}
 | model | used for | where | how it gets there |
 |---|---|---|---|
 | Qwen2.5-7B-Instruct (Q4_K_M, ~4.7 GB, Apache-2.0) | advanced analysis: contextual grammar (level 2), levels 3-4 | inside this project: `models/model.gguf` | downloaded automatically by `model-init` on the first `docker compose up` |
-| GECToR + tokenizer (~130 MB) | levels 1-2 on the user's device | inside the global-proof-web image: `/usr/share/nginx/html/models/v1/` (served at `/models/v1/`) | built from `models/global-proof-models-v1.tar.gz` in global-proof-web |
+| GECToR + tokenizer (~130 MB) | levels 1-2 on the server whenever the device is online (`checker/`, built into its image from `checker/models/`), and on the device offline | inside the global-proof-web image: `/usr/share/nginx/html/models/v1/` (served at `/models/v1/`) | built from `models/global-proof-models-v1.tar.gz` in global-proof-web |
 
 If the server cannot download from huggingface.co, download the file elsewhere and copy it in:
 ```bash

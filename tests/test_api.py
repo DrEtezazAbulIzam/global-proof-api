@@ -295,7 +295,7 @@ def test_report_prefs_and_gp_reference(c):
 
 
 def test_report_settings_qr_and_language(c):
-    assert c.get("/settings/report").json() == {"qr": True, "allow_user": True}
+    assert c.get("/settings/report").json() == {"qr": False, "allow_user": True}
     tok = signup(c, "qr@example.com")
     prefs = {"template": "academic", "display_name": "", "letterhead": None, "language": "ar", "qr": False}
     me = c.patch("/me", json={"report_prefs": prefs}, headers=auth(tok)).json()
