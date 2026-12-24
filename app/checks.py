@@ -66,6 +66,9 @@ async def create_job(request: Request, user: ME, db: DB) -> dict:
         raise
     except Exception:  # noqa: BLE001
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "bad_document") from None
+    # the checker is not running (not started yet, or down): the app checks on the device at once
+    if not health()["available"]:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "checker_unavailable")
     active = db.scalar(select(func.count(CheckJob.id)).where(
         CheckJob.user_id == user.id, CheckJob.status.in_(("queued", "running"))))
     if active >= settings.check_jobs_per_user:

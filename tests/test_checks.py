@@ -27,6 +27,20 @@ def fake_checker(lines):
     return urlopen
 
 
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def checker_up(monkeypatch):
+    monkeypatch.setattr(checks, "health", lambda: {"available": True})
+
+
+def test_checker_not_running_refuses(c, monkeypatch):
+    monkeypatch.setattr(checks, "health", lambda: {"available": False})
+    tok = signup(c, "check6@example.com")
+    assert c.post("/check-jobs", json=DOC, headers=auth(tok)).status_code == 503
+
+
 def test_check_job_end_to_end(c, monkeypatch):
     found = [{"id": "f1", "start": 4, "end": 16, "problem": "patients was", "suggestions": ["patients were"], "code": "gector.verb"}]
     monkeypatch.setattr(checks.urllib.request, "urlopen", fake_checker(
