@@ -26,6 +26,7 @@ from .checks import router as checks_router
 from .rules import router as rules_router
 from .library import router as library_router
 from .zones import router as zones_router
+from .convert import router as convert_router
 from .verify_page import verify_html
 
 logging.basicConfig(level=logging.INFO)
@@ -35,6 +36,7 @@ app.include_router(checks_router)
 app.include_router(rules_router)
 app.include_router(library_router)
 app.include_router(zones_router)
+app.include_router(convert_router)
 app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins, allow_credentials=False,
                    allow_methods=["*"], allow_headers=["*"])
 

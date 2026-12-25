@@ -18,6 +18,13 @@ COPY checker/dict ./dict
 FROM python:3.12-slim
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /srv
+# Word files (.docx, .doc) to PDF (app/convert.py): LibreOffice Writer without its GUI, and fonts metrically
+# compatible with Word's (Carlito = Calibri, Caladea = Cambria, Liberation = Times New Roman/Arial/Courier New),
+# DejaVu and Amiri (Arabic), so pages break where they break in Word
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      libreoffice-writer-nogui fonts-liberation fonts-crosextra-carlito fonts-crosextra-caladea \
+      fonts-dejavu-core fonts-hosny-amiri \
+    && rm -rf /var/lib/apt/lists/* /usr/share/doc/* /usr/share/man/*
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY app ./app

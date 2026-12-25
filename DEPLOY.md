@@ -156,3 +156,20 @@ Every checked file and its saved check are kept per account in the `global-proof
 ## GROBID (the structure of a paper)
 
 GROBID 0.9.1 (CRF models, CPU only, up to 3 GB of memory: `GROBID_MEMORY`) is inside the API image, from `grobid/parts` in this repository (built by the "GROBID bundle" workflow, nothing downloaded on the server). It reads the structure of each PDF: prose paragraphs, authors, affiliations, references, captions. The app proofreads only the prose. `GET /api/zones/health` says whether it is up; if it is not, the app uses its own filters.
+
+## Word files (.docx, .doc)
+
+The app accepts Word files too: it sends the file to `POST /api/convert/pdf` (signed-in users), the API converts it
+to PDF with LibreOffice Writer (headless, `libreoffice-writer-nogui`) inside the API container, and the app then works
+on that PDF exactly as on an uploaded PDF. The image carries fonts metrically compatible with Word's (Carlito =
+Calibri, Caladea = Cambria, Liberation = Times New Roman/Arial/Courier New), DejaVu and Amiri (Arabic), so pages break
+where they break in Word. This adds roughly 350–450 MB to the API image; nothing else to install or configure, and no
+new container (a normal `docker compose up -d --build` is enough; the build needs the Debian package mirrors).
+
+- Nothing is kept: each conversion has its own temporary folder and LibreOffice profile, deleted afterwards.
+- One conversion at a time per API process (two processes): `CONVERT_JOBS` (default 1). A call waits up to
+  `CONVERT_WAIT` seconds (default 120) for a free converter, and a conversion is stopped after `CONVERT_TIMEOUT`
+  seconds (default 90). Size limit: `CHECK_MAX_MB` (default 40), within Nginx's `client_max_body_size 50m`.
+- A normal paper converts in a few seconds. For very long documents under load, raise `proxy_read_timeout` for
+  `/api/` in Nginx (default 60 s).
+- Check: `curl -s 127.0.0.1:8000/convert/health` → `{"available": true}`.
