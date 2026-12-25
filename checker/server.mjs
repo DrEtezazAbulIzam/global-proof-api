@@ -1140,7 +1140,7 @@ async function tuneHarper(linter) {
   } catch {
   }
 }
-async function runHarper(linter, text) {
+async function runHarper(linter, text, live = false) {
   const lints = await linter.lint(text);
   return lints.map((l) => {
     const { start, end } = l.span();
@@ -1171,7 +1171,12 @@ async function runHarper(linter, text) {
       level: c.level,
       severity: c.severity
     };
-  }).filter((f) => !(f.code === "harper.spelling" && /^(dr|mr|mrs|ms|prof)$/i.test(f.problem))).filter((f) => !(f.suggestions[0] && /\s/.test(f.suggestions[0]) && /^[A-Za-z]+$/.test(f.problem) && f.suggestions[0].replace(/\s+/g, "").toLowerCase() === f.problem.toLowerCase())).filter((f) => !(f.code === "harper.miscellaneous" && f.suggestions.length === 0)).filter((f) => !(f.code === "harper.wordChoice" && /\s/.test(f.problem) && f.suggestions[0]?.toLowerCase() === f.problem.replace(/\s+/g, "").toLowerCase() && f.suggestions[0].toLowerCase() !== "cannot"));
+  }).filter((f) => !(f.code === "harper.spelling" && /^(dr|mr|mrs|ms|prof)$/i.test(f.problem))).map((f) => {
+    if (!live || !/^[A-Za-z]+$/.test(f.problem))
+      return f;
+    const keep = f.suggestions.filter((x) => !(/\s/.test(x) && x.replace(/\s+/g, "").toLowerCase() === f.problem.toLowerCase()));
+    return keep.length === f.suggestions.length ? f : { ...f, suggestions: keep, code: "harper.spelling", mqm: "linguistic/spelling" };
+  }).filter((f) => !(f.suggestions[0] && /\s/.test(f.suggestions[0]) && /^[A-Za-z]+$/.test(f.problem) && f.suggestions[0].replace(/\s+/g, "").toLowerCase() === f.problem.toLowerCase())).filter((f) => !(f.code === "harper.miscellaneous" && f.suggestions.length === 0)).filter((f) => !(f.code === "harper.wordChoice" && /\s/.test(f.problem) && f.suggestions[0]?.toLowerCase() === f.problem.replace(/\s+/g, "").toLowerCase() && f.suggestions[0].toLowerCase() !== "cannot"));
 }
 function damerau(a, b) {
   const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
@@ -2828,7 +2833,7 @@ function printedLine(doc, page, line) {
   const rows = new Set(sameColumn.filter((l) => l.y0 < me.y0 - 1).map((l) => Math.round(l.y0)));
   return { line: rows.size + 1, column };
 }
-function properNames(text, lexicon2) {
+function properNames(text, lexicon2, live = false) {
   const lower = /* @__PURE__ */ new Set(), capMid = /* @__PURE__ */ new Map(), caps = /* @__PURE__ */ new Set();
   for (const m of text.matchAll(/[A-Za-z][A-Za-z'’]*[A-Za-z]/g)) {
     const w = m[0];
@@ -2852,7 +2857,7 @@ function properNames(text, lexicon2) {
     if (lower.has(w.toLowerCase()))
       continue;
     const known = lexicon2 ? lexicon2(w.toLowerCase()) : true;
-    if (!known || (capMid.get(w) ?? 0) >= 2)
+    if (!known && (!live || (capMid.get(w) ?? 0) >= 1) || (capMid.get(w) ?? 0) >= 2)
       names.add(w);
   }
   return names;
@@ -2937,10 +2942,10 @@ function masked(doc) {
   return { zones, text: chars.join("") };
 }
 var INN_STEM = /(?:mab|cept|tinib|nib|ciclib|lisib|parib|sertib|degib|zomib|vastatin|pril|sartan|olol|dipine|conazole|azole|mycin|micin|cillin|floxacin|cycline|previr|buvir|asvir|vir|glutide|tide|gliptin|gliflozin|parin|xaban|gatran|platin|taxel|rubicin|tecan|dronate|lukast|setron|tidine|prazole|oxetine|triptan|semide|thiazide|caine|curium|barbital|azepam|zolam|trexate|citabine|fovir)$/i;
-function spellingDoubtful(doc, text, f, freq, lexicon2) {
+function spellingDoubtful(doc, text, f, freq, lexicon2, live = false) {
   if (f.mqm !== "linguistic/spelling")
     return false;
-  return isDialectVariant(f.problem) || nameLike(f.problem) || ukUsPair(f.problem, f.suggestions[0]) || f.suggestions[0]?.toLowerCase() === f.problem.toLowerCase().replace(/['’]s$/, "") || f.suggestions[0]?.toLowerCase() === f.problem.toLowerCase().replace(/-/g, "") || britishOf(f.problem, f.suggestions[0]) || text[f.end] === "-" || /^[a-z]{1,2}$/.test(f.problem) || f.problem.length <= 5 && /(?:\d\s?|\/)$/.test(text.slice(Math.max(0, f.start - 2), f.start)) || /^[a-z]{1,3}[A-Z]/.test(f.problem) || (!f.suggestions[0] || editDistance(f.problem.toLowerCase(), f.suggestions[0].toLowerCase()) >= 3) && INN_STEM.test(f.problem) || /[À-ÖØ-öø-ÿĀ-ž]/.test(f.problem) || (freq.get(f.problem.toLowerCase()) ?? 0) >= 3 || !!lexicon2?.(f.problem);
+  return isDialectVariant(f.problem) || nameLike(f.problem) && !(live && /^[A-Z][a-z]+$/.test(f.problem) && !midSentence(text, f.start)) || ukUsPair(f.problem, f.suggestions[0]) || f.suggestions[0]?.toLowerCase() === f.problem.toLowerCase().replace(/['’]s$/, "") || f.suggestions[0]?.toLowerCase() === f.problem.toLowerCase().replace(/-/g, "") || britishOf(f.problem, f.suggestions[0]) || text[f.end] === "-" || /^[a-z]{1,2}$/.test(f.problem) || f.problem.length <= 5 && /(?:\d\s?|\/)$/.test(text.slice(Math.max(0, f.start - 2), f.start)) || /^[a-z]{1,3}[A-Z]/.test(f.problem) || (!f.suggestions[0] || editDistance(f.problem.toLowerCase(), f.suggestions[0].toLowerCase()) >= 3) && INN_STEM.test(f.problem) || /[À-ÖØ-öø-ÿĀ-ž]/.test(f.problem) || (freq.get(f.problem.toLowerCase()) ?? 0) >= 3 || !!lexicon2?.(f.problem);
 }
 function vocabulary(text) {
   const freq = /* @__PURE__ */ new Map();
@@ -2993,7 +2998,7 @@ function finalFilter(doc, text, zones, all, opt, lexicon2) {
     if (Math.max(ev.uk, ev.us) < 3)
       all = all.filter((f) => f.code !== "consistency.dialect");
   }
-  const names = properNames(doc.text, lexicon2);
+  const names = properNames(doc.text, lexicon2, opt.live);
   return all.filter((f) => !touchesName(f, names));
 }
 async function checkDocument(doc, engines, opt, onProgress) {
@@ -3002,12 +3007,24 @@ async function checkDocument(doc, engines, opt, onProgress) {
     await engines.harper.importWords(words);
   const { zones, text } = masked(doc);
   onProgress?.({ stage: "harper", done: 0, total: 1 });
-  const harper = await runHarper(engines.harper, text);
+  const harper = await runHarper(engines.harper, text, opt.live);
+  if (opt.live && engines.lexicon)
+    for (const f of harper) {
+      if (f.suggestions.length || !/^[A-Za-z]{3,}$/.test(f.problem))
+        continue;
+      for (let i = f.problem.length - 1; i >= 0; i--) {
+        const w = f.problem.slice(0, i) + f.problem.slice(i + 1);
+        if (engines.lexicon(w.toLowerCase())) {
+          f.suggestions = [w];
+          break;
+        }
+      }
+    }
   onProgress?.({ stage: "harper", done: 1, total: 1 });
   const freq = vocabulary(text);
   trace("harper-raw", harper, text);
   harper.forEach(fixCase);
-  let all = harper.filter((f) => !spellingDoubtful(doc, text, f, freq, engines.lexicon) && !(f.code === "harper.miscellaneous" && /^a$/i.test(f.problem) && doc.text[f.start - 1] === "("));
+  let all = harper.filter((f) => !spellingDoubtful(doc, text, f, freq, engines.lexicon, opt.live) && !(f.code === "harper.miscellaneous" && /^a$/i.test(f.problem) && doc.text[f.start - 1] === "("));
   for (const x of mechanicsRules(text)) {
     const hit = all.filter((y) => overlaps(x, y));
     if (hit.length && (hit.every((y) => y.level === 3) || x.code === "rule.headingDot" && hit.every((y) => y.code === "harper.formatting")))
