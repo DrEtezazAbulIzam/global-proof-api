@@ -2267,14 +2267,15 @@ var AVAILABLE_DOMAINS = Object.keys(DOMAINS);
 
 // ../../packages/core/dist/check.js
 var overlaps = (a, b) => a.start < b.end && b.start < a.end;
+var ends = (text, i) => /[.!?]/.test(text[i] ?? "") && (i + 1 >= text.length || /\s/.test(text[i + 1]));
 function sentenceBounds(text, at) {
   let s = at;
-  while (s > 0 && !/[.!?]/.test(text[s - 1]) && !(text[s - 1] === "\n" && text[s - 2] === "\n"))
+  while (s > 0 && !ends(text, s - 1) && !(text[s - 1] === "\n" && text[s - 2] === "\n"))
     s--;
   while (s < at && /\s/.test(text[s]))
     s++;
   let e = at;
-  while (e < text.length && !/[.!?]/.test(text[e]) && !(text[e] === "\n" && text[e + 1] === "\n"))
+  while (e < text.length && !ends(text, e) && !(text[e] === "\n" && text[e + 1] === "\n"))
     e++;
   while (e < text.length && /[.!?"'”]/.test(text[e]))
     e++;
