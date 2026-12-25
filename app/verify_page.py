@@ -7,7 +7,7 @@ computed in the browser; the file is not uploaded).
 from html import escape
 
 T = {
-    "ar": dict(title="التحقق من تقرير التدقيق", valid="تقرير صالح ومسجّل", revoked="تم إلغاء هذا التقرير من قِبل مُصدِره",
+    "ar": dict(title="التحقق من تقرير التدقيق", valid="تقرير صالح ومسجّل", revoked="تم إلغاء هذا التقرير من قِبل مُصدِره", trial="تقرير تجريبي",
                missing="لا يوجد تقرير بهذا الرقم المرجعي", ref="الرقم المرجعي", doc="المستند", pages="الصفحات",
                words="الكلمات", reviewer="المدقق", date="تاريخ التقرير", score="درجة الجودة", result="النتيجة",
                passed="ناجح", failed="غير ناجح", issued="تاريخ التسجيل", check="التحقق من أن الملف هو نفسه الذي تم تدقيقه",
@@ -15,7 +15,7 @@ T = {
                note="لا يُرفع الملف؛ تتم المقارنة على الجهاز نفسه.", fp="البصمة (SHA-256)", method="طريقة الحساب",
                weights="الأوزان: حرج {critical} · كبير {major} · بسيط {minor} · محايد {neutral}",
                formula="الدرجة = 100 − (مجموع الأوزان × {per} ÷ عدد الكلمات) · حد النجاح {pass}"),
-    "en": dict(title="Verify a proofreading report", valid="Valid, registered report", revoked="This report was cancelled by its issuer",
+    "en": dict(title="Verify a proofreading report", valid="Valid, registered report", revoked="This report was cancelled by its issuer", trial="Test report",
                missing="No report exists with this reference", ref="Reference", doc="Document", pages="Pages",
                words="Words", reviewer="Reviewer", date="Report date", score="Quality score", result="Result",
                passed="Pass", failed="Does not pass", issued="Registered on", check="Check that a file is the one that was proofread",
@@ -23,7 +23,7 @@ T = {
                note="The file is not uploaded; it is compared on your device.", fp="Fingerprint (SHA-256)", method="How the score was computed",
                weights="Weights: critical {critical} · major {major} · minor {minor} · neutral {neutral}",
                formula="Score = 100 − (sum of weights × {per} ÷ words) · pass from {pass}"),
-    "tr": dict(title="Düzelti raporunu doğrulayın", valid="Geçerli, kayıtlı rapor", revoked="Bu rapor düzenleyeni tarafından iptal edildi",
+    "tr": dict(title="Düzelti raporunu doğrulayın", valid="Geçerli, kayıtlı rapor", revoked="Bu rapor düzenleyeni tarafından iptal edildi", trial="Deneme raporu",
                missing="Bu referansla bir rapor bulunamadı", ref="Referans", doc="Belge", pages="Sayfa",
                words="Sözcük", reviewer="Düzeltmen", date="Rapor tarihi", score="Kalite puanı", result="Sonuç",
                passed="Geçti", failed="Geçmedi", issued="Kayıt tarihi", check="Bir dosyanın denetlenen dosya olduğunu doğrulayın",
@@ -48,6 +48,8 @@ def verify_html(reference: str, r: dict | None, lang: str, public_url: str) -> s
     else:
         ok = not r["revoked"]
         status_html = (f'<div class="st ok">✓ {t["valid"]}</div>' if ok else f'<div class="st bad">✕ {t["revoked"]}</div>')
+        if r.get("trial"):  # a test report (or one issued before numbering began): said plainly
+            status_html += f'<div class="st bad">{t["trial"]}</div>'
         rows = [(t["ref"], f'<b dir="ltr">{escape(r["reference"])}</b>'), (t["doc"], f'<span dir="ltr">{escape(r["file_name"])}</span>'),
                 (t["pages"], r["pages"]), (t["words"], r["words"]), (t["reviewer"], escape(r["reviewer_name"] or "—")),
                 (t["date"], f'<span dir="ltr">{escape(r["report_date"])}</span>'),

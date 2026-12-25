@@ -2216,11 +2216,11 @@ function twoGroupSuperlative(text) {
       problem,
       suggestions: [suggestion],
       code: "rule.twoGroups",
-      params: { problem, suggestion, optIn: "1" },
+      params: { problem, suggestion },
       source: "rule",
       mqm: "linguistic/word-form",
       level: 2,
-      severity: "neutral"
+      severity: "minor"
     });
   }
   return out;

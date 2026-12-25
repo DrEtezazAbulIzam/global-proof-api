@@ -36,6 +36,8 @@ class User(Base):
     report_prefs: Mapped[dict | None] = mapped_column(JSON, nullable=True, default=None)
     # set when the user deletes the account: sign-in stops, but nothing is erased
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, default=None)
+    # the reviewer's code in report numbers (GP-EA-01-26); set by the administration, or made from the name
+    reviewer_code: Mapped[str | None] = mapped_column(String(8), nullable=True, default=None)
     devices: Mapped[list["Device"]] = relationship(back_populates="user", cascade="all, delete-orphan")
 
 
@@ -84,6 +86,12 @@ class Report(Base):
     shown: Mapped[dict] = mapped_column(JSON)   # {level: [shown, total]}
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     revoked: Mapped[bool] = mapped_column(Boolean, default=False)
+    # the report number: GP-<reviewer code>-<serial>-<yy>, one sequence per reviewer and year (test reports apart);
+    # check_ref is the check's own id, so issuing the same check again keeps its number
+    check_ref: Mapped[str | None] = mapped_column(String(40), nullable=True, index=True, default=None)
+    serial: Mapped[int | None] = mapped_column(Integer, nullable=True, default=None)
+    year: Mapped[int | None] = mapped_column(Integer, nullable=True, default=None)
+    trial: Mapped[bool] = mapped_column(Boolean, default=False)
     # the score settings the report was computed with (printed on the report and the verification page)
     scoring: Mapped[dict | None] = mapped_column(JSON, nullable=True, default=None)
     # how long the check took: levels 1-2 on the device, levels 3-4 on the server (seconds), and on what
@@ -207,7 +215,11 @@ ADDED_COLUMNS = [("users", "signature", "TEXT"), ("users", "scoring", "JSON"), (
                  ("users", "report_prefs", "JSON"), ("users", "approved", "BOOLEAN DEFAULT TRUE"),
                  ("reports", "check_seconds", "INTEGER"), ("reports", "server_seconds", "INTEGER"),
                  ("reports", "check_platform", "VARCHAR(20)"), ("reports", "feedback", "JSON"),
-                 ("style_jobs", "verified", "BOOLEAN DEFAULT FALSE")]
+                 ("style_jobs", "verified", "BOOLEAN DEFAULT FALSE"),
+                 # numbered reports: every report issued before numbering began is a test report (DEFAULT TRUE
+                 # fills the rows already there; new rows set it themselves)
+                 ("reports", "check_ref", "VARCHAR(40)"), ("reports", "serial", "INTEGER"), ("reports", "year", "INTEGER"),
+                 ("reports", "trial", "BOOLEAN DEFAULT TRUE"), ("users", "reviewer_code", "VARCHAR(8)")]
 
 
 def init_db() -> None:
