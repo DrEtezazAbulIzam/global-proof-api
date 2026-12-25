@@ -90,6 +90,8 @@ class Report(Base):
     # check_ref is the check's own id, so issuing the same check again keeps its number
     check_ref: Mapped[str | None] = mapped_column(String(40), nullable=True, index=True, default=None)
     serial: Mapped[int | None] = mapped_column(Integer, nullable=True, default=None)
+    # the sequence the number belongs to: the reviewer's code (GP-EA-01-26), or None for the platform's one (GP-01-26)
+    code: Mapped[str | None] = mapped_column(String(8), nullable=True, default=None)
     year: Mapped[int | None] = mapped_column(Integer, nullable=True, default=None)
     trial: Mapped[bool] = mapped_column(Boolean, default=False)
     # the score settings the report was computed with (printed on the report and the verification page)
@@ -219,7 +221,8 @@ ADDED_COLUMNS = [("users", "signature", "TEXT"), ("users", "scoring", "JSON"), (
                  # numbered reports: every report issued before numbering began is a test report (DEFAULT TRUE
                  # fills the rows already there; new rows set it themselves)
                  ("reports", "check_ref", "VARCHAR(40)"), ("reports", "serial", "INTEGER"), ("reports", "year", "INTEGER"),
-                 ("reports", "trial", "BOOLEAN DEFAULT TRUE"), ("users", "reviewer_code", "VARCHAR(8)")]
+                 ("reports", "trial", "BOOLEAN DEFAULT TRUE"), ("users", "reviewer_code", "VARCHAR(8)"),
+                 ("reports", "code", "VARCHAR(8)")]
 
 
 def init_db() -> None:
@@ -230,6 +233,16 @@ def init_db() -> None:
         for table, column, sqltype in ADDED_COLUMNS:
             if column not in {c["name"] for c in insp.get_columns(table)}:
                 conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {sqltype}"))
+                if (table, column) == ("reports", "code"):
+                    # numbers given before the reviewer code became optional all carried a code made from the
+                    # name or e-mail: their reports keep it, and those made-up codes are cleared from the accounts
+                    # (the platform's own sequence, GP-01-26, is the default now)
+                    import re as _re
+                    for rid, ref in conn.execute(text("SELECT id, reference FROM reports WHERE serial IS NOT NULL")).all():
+                        m = _re.match(r"^GP-(?:T-)?([A-Z0-9]{1,6})-\d{2,}-\d{2}$", ref or "")
+                        if m:
+                            conn.execute(text("UPDATE reports SET code = :c WHERE id = :i"), {"c": m.group(1), "i": rid})
+                    conn.execute(text("UPDATE users SET reviewer_code = NULL"))
 
 
 def get_db():

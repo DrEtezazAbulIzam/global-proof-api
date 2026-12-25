@@ -113,13 +113,13 @@ def test_reports_history_and_public_verification(c):
     tok = signup(c, "e@example.com")
     r = c.post("/reports", json=REPORT, headers=auth(tok))
     num = r.json()["reference"]
-    assert r.status_code == 201 and re.match(r"^GP-[A-Z0-9]+-01-26$", num) and r.json()["verify_url"].endswith(f"/verify/{num}")
+    assert r.status_code == 201 and re.match(r"^GP-\d{2,}-26$", num) and r.json()["verify_url"].endswith(f"/verify/{num}")
     assert c.post("/reports", json={**REPORT, "reference": "BAD"}, headers=auth(tok)).status_code == 400
     # a number is never taken from the client
     assert c.post("/reports", json={**REPORT, "reference": "GP-XX-07-26"}, headers=auth(tok)).status_code == 400
     other = signup(c, "f@example.com")
-    o = c.post("/reports", json=REPORT, headers=auth(other)).json()["reference"]  # the same check id: their own sequence
-    assert o != num and o.endswith("-01-26")
+    o = c.post("/reports", json=REPORT, headers=auth(other)).json()["reference"]  # the same check id: their own report
+    assert o != num and re.match(r"^GP-\d{2,}-26$", o)
     hist = c.get("/reports", headers=auth(tok)).json()
     assert hist["total"] == 1 and hist["items"][0]["file_name"] == "book.pdf"
     assert c.get("/reports?q=book", headers=auth(tok)).json()["total"] == 1
@@ -132,7 +132,7 @@ def test_reports_history_and_public_verification(c):
     assert "تقرير صالح" in c.get(f"/verify/{num}?lang=ar").text
     assert c.get("/verify/TQ-20990101-00000000").status_code == 404
     second = c.post("/reports", json={**REPORT, "reference": "TQ-20261214-ABCDEF13"}, headers=auth(tok)).json()["reference"]
-    assert second.endswith("-02-26")
+    assert re.match(r"^GP-\d{2,}-26$", second) and second != o
     # an older report stays registered as cancelled; the latest gives its number back
     assert c.delete(f"/reports/{num}", headers=auth(tok)).json()["freed"] is False
     assert "cancelled" in c.get(f"/verify/{num}?lang=en").text
@@ -503,39 +503,51 @@ def test_checks_count_without_reports(c):
 
 
 def test_report_numbers(c):
+    # each test starts from a fresh database? no: numbers continue the platform's sequence, so they are read relative
     tok = signup(c, "numbers@example.com", name="Etezaz Abul Izam")
     nxt = c.get("/reports/next?date=2026-12-25", headers=auth(tok)).json()
-    assert nxt == {"reference": "GP-EA-01-26", "issued": False}
+    first = int(nxt["reference"].split("-")[1])
+    assert re.match(r"^GP-\d{2,}-26$", nxt["reference"]) and nxt["issued"] is False   # no reviewer code by default
+    ref = lambda n, t="": f"GP-{t}{n:02d}-26"
     a = c.post("/reports", json={**REPORT, "reference": "GP-20261225-00000001", "report_date": "2026-12-25"}, headers=auth(tok)).json()
-    assert a["reference"] == "GP-EA-01-26" and a["trial"] is False
+    assert a["reference"] == ref(first) and a["trial"] is False
     # the same check issued again (after fixing errors): the same number, the report updated
     again = c.post("/reports", json={**REPORT, "reference": "GP-20261225-00000001", "report_date": "2026-12-25", "pages": 30}, headers=auth(tok)).json()
-    assert again["reference"] == "GP-EA-01-26" and again["pages"] == 30
-    assert c.get("/reports/next?check=GP-20261225-00000001&date=2026-12-25", headers=auth(tok)).json() == {"reference": "GP-EA-01-26", "issued": True}
-    b = c.post("/reports", json={**REPORT, "reference": "GP-20261225-00000002", "report_date": "2026-12-25"}, headers=auth(tok)).json()
-    assert b["reference"] == "GP-EA-02-26"
+    assert again["reference"] == ref(first) and again["pages"] == 30
+    assert c.get("/reports/next?check=GP-20261225-00000001&date=2026-12-25", headers=auth(tok)).json() == {"reference": ref(first), "issued": True}
+    # another reviewer without a code: the same platform sequence (numbers stay unique)
+    other = signup(c, "numbers2@example.com", name="Other")
+    o = c.post("/reports", json={**REPORT, "reference": "GP-20261225-00000002", "report_date": "2026-12-25"}, headers=auth(other)).json()
+    assert o["reference"] == ref(first + 1)
+    b = c.post("/reports", json={**REPORT, "reference": "GP-20261225-00000003", "report_date": "2026-12-25"}, headers=auth(tok)).json()
+    assert b["reference"] == ref(first + 2)
     # a test report: its own sequence, said plainly on the verification page
-    t = c.post("/reports", json={**REPORT, "reference": "GP-20261225-00000003", "report_date": "2026-12-25", "trial": True}, headers=auth(tok)).json()
-    assert t["reference"] == "GP-T-EA-01-26" and t["trial"] is True
-    assert "Test report" in c.get("/verify/GP-T-EA-01-26?lang=en").text
+    t = c.post("/reports", json={**REPORT, "reference": "GP-20261225-00000004", "report_date": "2026-12-25", "trial": True}, headers=auth(tok)).json()
+    assert re.match(r"^GP-T-\d{2,}-26$", t["reference"]) and t["trial"] is True
+    assert "Test report" in c.get(f"/verify/{t['reference']}?lang=en").text
     # the code printed by an older app version (the check's id) still opens the report
-    assert c.get("/reports/verify/GP-20261225-00000001").json()["reference"] == "GP-EA-01-26"
+    assert c.get("/reports/verify/GP-20261225-00000001").json()["reference"] == ref(first)
     # the latest cancelled: its number is free again, the next report takes it
-    assert c.delete("/reports/GP-EA-02-26", headers=auth(tok)).json()["freed"] is True
-    assert c.get("/verify/GP-EA-02-26").status_code == 404
-    d = c.post("/reports", json={**REPORT, "reference": "GP-20261225-00000004", "report_date": "2026-12-25"}, headers=auth(tok)).json()
-    assert d["reference"] == "GP-EA-02-26"
-    # a new year starts at 01
-    y = c.post("/reports", json={**REPORT, "reference": "GP-20270102-00000005", "report_date": "2027-01-02"}, headers=auth(tok)).json()
-    assert y["reference"] == "GP-EA-01-27"
-    # the administration sets a reviewer's code (unique), used from the next report
+    assert c.delete(f"/reports/{ref(first + 2)}", headers=auth(tok)).json()["freed"] is True
+    assert c.get(f"/verify/{ref(first + 2)}").status_code == 404
+    d = c.post("/reports", json={**REPORT, "reference": "GP-20261225-00000005", "report_date": "2026-12-25"}, headers=auth(tok)).json()
+    assert d["reference"] == ref(first + 2)
+    # a new year starts at 01 (no report of 2027 yet)
+    y = c.post("/reports", json={**REPORT, "reference": "GP-20270102-00000006", "report_date": "2027-01-02"}, headers=auth(tok)).json()
+    assert y["reference"] == "GP-01-27"
+    # an option: the administration gives a reviewer a code, and the reviewer gets a sequence of their own
     admin = c.post("/auth/login", json={"email": "admin@example.com", "password": "correct horse 1",
                                          "device_name": "Chrome", "platform": "web"}).json()
-    uid = [u for u in c.get("/admin/users?q=numbers", headers=auth(admin)).json()][0]["id"]
-    assert c.patch(f"/admin/users/{uid}", json={"reviewer_code": "ab!"}, headers=auth(admin)).status_code == 400
-    assert c.patch(f"/admin/users/{uid}", json={"reviewer_code": "eiz"}, headers=auth(admin)).status_code == 200
-    e = c.post("/reports", json={**REPORT, "reference": "GP-20261225-00000006", "report_date": "2026-12-25"}, headers=auth(tok)).json()
-    assert e["reference"] == "GP-EIZ-03-26"
-    other = signup(c, "numbers2@example.com", name="Other")
-    oid = [u for u in c.get("/admin/users?q=numbers2", headers=auth(admin)).json()][0]["id"]
-    assert c.patch(f"/admin/users/{oid}", json={"reviewer_code": "EIZ"}, headers=auth(admin)).status_code == 409
+    uid = c.get("/admin/users?q=numbers@", headers=auth(admin)).json()[0]["id"]
+    assert c.get("/admin/users?q=numbers@", headers=auth(admin)).json()[0]["reviewer_code"] is None
+    for bad in ("ab!", "1A"):
+        assert c.patch(f"/admin/users/{uid}", json={"reviewer_code": bad}, headers=auth(admin)).status_code == 400
+    assert c.patch(f"/admin/users/{uid}", json={"reviewer_code": "ea"}, headers=auth(admin)).status_code == 200
+    e = c.post("/reports", json={**REPORT, "reference": "GP-20261225-00000007", "report_date": "2026-12-25"}, headers=auth(tok)).json()
+    assert e["reference"] == "GP-EA-01-26"
+    oid = c.get("/admin/users?q=numbers2", headers=auth(admin)).json()[0]["id"]
+    assert c.patch(f"/admin/users/{oid}", json={"reviewer_code": "EA"}, headers=auth(admin)).status_code == 409
+    # and back to the platform's sequence
+    assert c.patch(f"/admin/users/{uid}", json={"reviewer_code": ""}, headers=auth(admin)).status_code == 200
+    f = c.post("/reports", json={**REPORT, "reference": "GP-20261225-00000008", "report_date": "2026-12-25"}, headers=auth(tok)).json()
+    assert f["reference"] == ref(first + 3)

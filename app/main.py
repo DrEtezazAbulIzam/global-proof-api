@@ -45,9 +45,9 @@ LANGS = ("ar", "en", "tr")
 # a check's own id (also the number of reports issued before numbering, and of reports issued offline)
 CHECK_REF_RE = re.compile(r"^(TQ|GP)-\d{8}-[0-9A-F]{8}$")
 # a numbered report: GP-EA-01-26, a test report GP-T-EA-01-26
-NUM_REF_RE = re.compile(r"^GP-(?:T-)?[A-Z0-9]{1,6}-\d{2,}-\d{2}$")
+NUM_REF_RE = re.compile(r"^GP-(?:T-)?(?:[A-Z][A-Z0-9]{0,5}-)?\d{2,}-\d{2}$")
 REF_RE = re.compile(CHECK_REF_RE.pattern[:-1] + "|" + NUM_REF_RE.pattern[1:])
-CODE_RE = re.compile(r"^[A-Z0-9]{1,6}$")
+CODE_RE = re.compile(r"^[A-Z][A-Z0-9]{0,5}$")   # starts with a letter: never read as a serial
 
 login_limit = RateLimit(10, 300)
 mail_limit = RateLimit(5, 900)
@@ -293,29 +293,20 @@ def report_out(r: Report) -> dict:
             "verify_url": f"{settings.public_url}/verify/{r.reference}"}
 
 
-def reviewer_code(db: Session, u: User) -> str:
-    """The reviewer's code in report numbers: set by the administration, else made once from the name's initials
-    (Latin letters; the e-mail when the name has none), kept unique by a digit."""
-    if u.reviewer_code:
-        return u.reviewer_code
-    words = [w for w in re.split(r"[^A-Za-z]+", u.name or "") if w]
-    base = "".join(w[0] for w in words[:2]).upper() or re.sub(r"[^A-Za-z]", "", u.email.split("@")[0])[:2].upper() or "R"
-    code, n = base, 1
-    taken = set(db.scalars(select(User.reviewer_code).where(User.reviewer_code.is_not(None), User.id != u.id)).all())
-    while code in taken:
-        n += 1
-        code = f"{base}{n}"
-    u.reviewer_code = code
-    return code
+def reviewer_code(u: User) -> str | None:
+    """The reviewer's own code in report numbers (GP-EA-01-26), when the administration set one (an option, off by
+    default); without it, numbers follow the platform's single sequence (GP-01-26), so each stays unique."""
+    return u.reviewer_code or None
 
 
-def number_ref(code: str, serial: int, year: int, trial: bool) -> str:
-    return f"GP-{'T-' if trial else ''}{code}-{serial:02d}-{year % 100:02d}"
+def number_ref(code: str | None, serial: int, year: int, trial: bool) -> str:
+    return f"GP-{'T-' if trial else ''}{code + '-' if code else ''}{serial:02d}-{year % 100:02d}"
 
 
-def next_serial(db: Session, u: User, year: int, trial: bool) -> int:
-    top = db.scalar(select(func.max(Report.serial)).where(Report.user_id == u.id, Report.year == year, Report.trial.is_(trial)))
-    return (top or 0) + 1
+def next_serial(db: Session, code: str | None, year: int, trial: bool) -> int:
+    q = select(func.max(Report.serial)).where(Report.serial.is_not(None), Report.year == year, Report.trial.is_(trial))
+    q = q.where(Report.code == code) if code else q.where(Report.code.is_(None))
+    return (db.scalar(q) or 0) + 1
 
 
 # ------------------------------------------------------------------ helpers
@@ -575,9 +566,8 @@ def next_report(user: ME, db: DB, check: str = "", date: str = "", trial: bool =
         if r and r.trial == trial:
             return {"reference": r.reference, "issued": True}
     year = int(date[:4]) if re.match(r"^\d{4}-", date) else now().year
-    code = reviewer_code(db, user)
-    db.commit()
-    return {"reference": number_ref(code, next_serial(db, user, year, trial), year, trial), "issued": False}
+    code = reviewer_code(user)
+    return {"reference": number_ref(code, next_serial(db, code, year, trial), year, trial), "issued": False}
 
 
 @app.post("/reports", status_code=201)
@@ -603,14 +593,14 @@ def create_report(body: ReportIn, user: ME, db: DB) -> dict:
     if NUM_REF_RE.match(ref):  # a number is given by the server, never taken from the client
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "bad_reference")
     year = int(body.report_date[:4])
-    code = reviewer_code(db, user)
-    for _ in range(5):  # two devices issuing at the same moment: the next free number
-        serial = next_serial(db, user, year, trial)
+    code = reviewer_code(user)
+    for _ in range(5):  # two reviewers or devices issuing at the same moment: the next free number
+        serial = next_serial(db, code, year, trial)
         number = number_ref(code, serial, year, trial)
-        if db.scalar(select(Report.id).where(Report.reference == number)):
+        while db.scalar(select(Report.id).where(Report.reference == number)):
             serial += 1
             number = number_ref(code, serial, year, trial)
-        r = Report(user_id=user.id, reference=number, check_ref=ref, serial=serial, year=year, trial=trial, **data)
+        r = Report(user_id=user.id, reference=number, check_ref=ref, serial=serial, code=code, year=year, trial=trial, **data)
         db.add(r)
         try:
             db.commit()
@@ -745,7 +735,7 @@ def revoke_report(reference: str, user: ME, db: DB) -> dict:
     r = db.scalar(select(Report).where(Report.reference == reference, Report.user_id == user.id))
     if not r:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "not_found")
-    if r.serial is not None and r.serial == next_serial(db, user, r.year, bool(r.trial)) - 1:
+    if r.serial is not None and r.serial == next_serial(db, r.code, r.year, bool(r.trial)) - 1:
         db.delete(r)
         db.commit()
         return {"ok": True, "freed": True}
@@ -898,7 +888,7 @@ def admin_users(_: ADMIN, db: DB, q: str = "", limit: int = Query(100, le=500)) 
         d = user_out(u)
         d["disabled"] = u.disabled
         d["approved"] = u.approved
-        d["reviewer_code"] = reviewer_code(db, u)
+        d["reviewer_code"] = reviewer_code(u)
         d["email_verified"] = u.email_verified
         d["deleted_at"] = u.deleted_at.isoformat() if u.deleted_at else None
         d["reports"] = db.scalar(select(func.count(Report.id)).where(Report.user_id == u.id))
@@ -906,7 +896,6 @@ def admin_users(_: ADMIN, db: DB, q: str = "", limit: int = Query(100, le=500)) 
         d["avg_check_seconds"] = round(float(avg)) if avg is not None else None
         d["devices"] = db.scalar(select(func.count(Device.id)).where(Device.user_id == u.id, Device.revoked.is_(False)))
         out.append(d)
-    db.commit()  # reviewer codes made for accounts that had none
     return out
 
 
@@ -926,7 +915,9 @@ def admin_update_user(user_id: int, body: UserAdminIn, admin: ADMIN, db: DB) -> 
         u.role = body.role
     if body.restore:
         u.deleted_at = None
-    if body.reviewer_code is not None:
+    if body.reviewer_code is not None and not body.reviewer_code.strip():
+        u.reviewer_code = None   # back to the platform's sequence (GP-01-26)
+    elif body.reviewer_code is not None:
         code = body.reviewer_code.strip().upper()
         if not CODE_RE.match(code):
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "bad_reviewer_code")
