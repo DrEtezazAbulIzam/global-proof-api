@@ -2423,17 +2423,23 @@ function citationPlacement(full) {
   const first = (minority.style === "after" ? after : before)[0];
   const tidy = (x) => x.replace(/\s+/g, " ").trim().replace(/\]([\d,\s–-]+)\[/g, (_, n) => `[${n.trim()}]`);
   const example = tidy(text.slice(text.slice(0, first.index ?? 0).search(/\S*$/), (first.index ?? 0) + first[0].length));
+  const citeOf = (x) => tidy((x.match(new RegExp(CITE)) ?? [""])[0]);
+  const spaced = minority.style === "after" ? /\.\s+[[\]]/.test(first[0]) : /[A-Za-z)]\s+[[\]]/.test(first[0]);
   return minority.list.map((m) => {
-    const dot = (m.index ?? 0) + m[0].lastIndexOf(".");
+    const at = (m.index ?? 0) + 1;
+    const end = (m.index ?? 0) + m[0].length;
+    const cite = citeOf(m[0]);
+    const fix = minority.style === "after" ? `.${spaced ? " " : ""}${cite}` : `${spaced ? " " : ""}${cite}.`;
     const from = text.slice(0, m.index ?? 0).search(/\S*$/);
-    const shown = tidy(text.slice(from, (m.index ?? 0) + m[0].length));
+    const word = text.slice(from, at);
+    const shown = tidy(text.slice(from, end));
     return {
-      start: dot,
-      end: dot + 1,
-      problem: ".",
-      suggestions: [],
+      start: at,
+      end,
+      problem: text.slice(at, end),
+      suggestions: [fix],
       code: `rule.citation.${minority.style}`,
-      params: { problem: shown, example },
+      params: { problem: shown, example, fix: word + fix },
       source: "consistency",
       mqm: "style/inconsistent",
       level: 2,
@@ -2980,7 +2986,7 @@ function spacedHeading(text, start, end) {
   return frag(before) || !!after && !SHORT_WORDS.has(after[1].toLowerCase());
 }
 function finalFilter(doc, text, zones, all, opt, lexicon2) {
-  all = all.filter((f) => opt.levels.includes(f.level) && !zones.some(([a, b]) => f.start < b && a < f.end) && !(isCapitalStart(f) && (startsLineAfterStop(doc, f.start) || frontMatterLineStart(doc, f.start))) && !(doc.joins?.some((j) => j > f.start && j < f.end) && /typo|boundary|spelling/.test(f.code)) && !(f.mqm === "linguistic/spelling" && spacedHeading(doc.text, f.start, f.end)) && !(f.mqm === "linguistic/spelling" && /^[a-z]{3,}[A-Z][a-z]{2,}$/.test(f.problem)) && !(/case|capitali[sz]ation/.test(f.code) && /^[A-Z]/.test(f.problem) && /[—:]\s*$/.test(doc.text.slice(Math.max(0, f.start - 2), f.start))) && !(f.code === "consistency.capitalisation" && startsPrintedLine(doc, f.start)) && !(f.mqm !== "linguistic/spelling" && f.code !== "rule.headingDot" && doc.labels?.some(([a, b]) => f.start < b && a < f.end)) && !(/capitali[sz]ation|casing/.test(f.code) && /^[A-Z]{2,}$/.test(f.problem)) && !(f.code === "harper.formatting" && f.problem === "-" && /\[[\d,\s–-]*$/.test(doc.text.slice(Math.max(0, f.start - 12), f.start))) && !(f.source !== "gector" && f.mqm !== "linguistic/spelling" && /^[A-Z][a-z]+$/.test(f.problem) && /^[A-Z][a-z]+$/.test(f.suggestions[0] ?? "") && f.suggestions[0].toLowerCase() !== f.problem.toLowerCase() && midSentence(doc.text, f.start)));
+  all = all.filter((f) => opt.levels.includes(f.level) && (f.code.startsWith("rule.citation.") || !zones.some(([a, b]) => f.start < b && a < f.end)) && !(isCapitalStart(f) && (startsLineAfterStop(doc, f.start) || frontMatterLineStart(doc, f.start))) && !(doc.joins?.some((j) => j > f.start && j < f.end) && /typo|boundary|spelling/.test(f.code)) && !(f.mqm === "linguistic/spelling" && spacedHeading(doc.text, f.start, f.end)) && !(f.mqm === "linguistic/spelling" && /^[a-z]{3,}[A-Z][a-z]{2,}$/.test(f.problem)) && !(/case|capitali[sz]ation/.test(f.code) && /^[A-Z]/.test(f.problem) && /[—:]\s*$/.test(doc.text.slice(Math.max(0, f.start - 2), f.start))) && !(f.code === "consistency.capitalisation" && startsPrintedLine(doc, f.start)) && !(f.mqm !== "linguistic/spelling" && f.code !== "rule.headingDot" && doc.labels?.some(([a, b]) => f.start < b && a < f.end)) && !(/capitali[sz]ation|casing/.test(f.code) && /^[A-Z]{2,}$/.test(f.problem)) && !(f.code === "harper.formatting" && f.problem === "-" && /\[[\d,\s–-]*$/.test(doc.text.slice(Math.max(0, f.start - 12), f.start))) && !(f.source !== "gector" && f.mqm !== "linguistic/spelling" && /^[A-Z][a-z]+$/.test(f.problem) && /^[A-Z][a-z]+$/.test(f.suggestions[0] ?? "") && f.suggestions[0].toLowerCase() !== f.problem.toLowerCase() && midSentence(doc.text, f.start)));
   all = all.filter((f) => !falseAlarm(text, f, lexicon2));
   if (opt.dialectAuto) {
     const ev = dialectEvidence(text);
@@ -3032,7 +3038,15 @@ async function checkDocument(doc, engines, opt, onProgress) {
     all.push(...g.filter((x) => !all.some((y) => overlaps(x, y)) && !gectorDoubtful(text, x)).filter((x) => !(x.code === "gector.replace" && accepted.has(x.problem.toLowerCase()))));
   }
   if (opt.levels.includes(2))
-    all.push(...citationPlacement(doc.text).filter((x) => !all.some((y) => overlaps(x, y))));
+    for (const x of citationPlacement(doc.text)) {
+      const inside = (y) => overlaps(x, y) && y.start >= x.start - 1 && y.end <= x.end + 1;
+      if (all.some((y) => overlaps(x, y) && !inside(y)))
+        continue;
+      for (let i = all.length - 1; i >= 0; i--)
+        if (inside(all[i]))
+          all.splice(i, 1);
+      all.push(x);
+    }
   onProgress?.({ stage: "rules", done: 0, total: 1 });
   if (opt.levels.includes(2))
     all.push(...patternRules(text, engines.lexicon).filter((x) => !all.some((y) => overlaps(x, y))));
