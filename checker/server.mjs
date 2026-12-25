@@ -2169,11 +2169,13 @@ function headingNumberDot(text) {
       problem: gap,
       suggestions: [" "],
       code: "rule.headingDot",
-      params: { problem: `${num}${gap}`, suggestion: `${num} ` },
+      // a layout note, not an error: Word's automatic numbering ("3.1.") in a paragraph set right to left shows its
+      // full stop on the other side; the reviewer adds it to the report if wanted (optIn)
+      params: { problem: `${num}${gap}`, suggestion: `${num} `, optIn: "1" },
       source: "rule",
       mqm: "linguistic/punctuation",
       level: 1,
-      severity: "minor"
+      severity: "neutral"
     });
   }
   return out;
@@ -2205,19 +2207,20 @@ function twoGroupSuperlative(text) {
     if (!sup)
       continue;
     const word = sup[1], fix = COMPARATIVE_OF[word.toLowerCase()];
-    const s = (m.index ?? 0) + sup.index + sup[0].length - word.length;
-    const suggestion = word[0] === word[0].toUpperCase() ? fix[0].toUpperCase() + fix.slice(1) : fix;
+    const s = (m.index ?? 0) + sup.index;
+    const problem = sup[0];
+    const suggestion = (problem[0] === "T" ? "A " : "a ") + fix;
     out.push({
       start: s,
-      end: s + word.length,
-      problem: word,
+      end: s + problem.length,
+      problem,
       suggestions: [suggestion],
       code: "rule.twoGroups",
-      params: { problem: word, suggestion },
+      params: { problem, suggestion, optIn: "1" },
       source: "rule",
       mqm: "linguistic/word-form",
       level: 2,
-      severity: "minor"
+      severity: "neutral"
     });
   }
   return out;
@@ -2418,11 +2421,12 @@ function citationPlacement(full) {
   if (!minority)
     return [];
   const first = (minority.style === "after" ? after : before)[0];
-  const example = text.slice(text.slice(0, first.index ?? 0).search(/\S*$/), (first.index ?? 0) + first[0].length).replace(/\s+/g, " ").trim();
+  const tidy = (x) => x.replace(/\s+/g, " ").trim().replace(/\]([\d,\s–-]+)\[/g, (_, n) => `[${n.trim()}]`);
+  const example = tidy(text.slice(text.slice(0, first.index ?? 0).search(/\S*$/), (first.index ?? 0) + first[0].length));
   return minority.list.map((m) => {
     const dot = (m.index ?? 0) + m[0].lastIndexOf(".");
     const from = text.slice(0, m.index ?? 0).search(/\S*$/);
-    const shown = text.slice(from, (m.index ?? 0) + m[0].length).replace(/\s+/g, " ").trim();
+    const shown = tidy(text.slice(from, (m.index ?? 0) + m[0].length));
     return {
       start: dot,
       end: dot + 1,
