@@ -47,7 +47,7 @@ class Settings:
     style_max_chars = int(_env("STYLE_MAX_CHARS", "400000"))   # about 120 pages
     style_jobs_per_user = int(_env("STYLE_JOBS_PER_USER", "2"))  # running/queued at once
     # levels 1-2 on the server (the same engines as the app): the checker container
-    checker_url = _env("CHECKER_URL", "http://checker:8090").rstrip("/")
+    checker_url = _env("CHECKER_URL", "http://127.0.0.1:8090").rstrip("/")
     check_jobs_per_user = int(_env("CHECK_JOBS_PER_USER", "5"))   # running/queued at once (a queue of files)
     check_max_mb = int(_env("CHECK_MAX_MB", "40"))                 # the document as sent (text and positions)
 

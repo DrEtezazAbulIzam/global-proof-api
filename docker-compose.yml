@@ -49,34 +49,6 @@ services:
       api:
         condition: service_started
 
-  # levels 1-2 on the server whenever the device is online (checker/README.md): the same engines as the app
-  checker:
-    build: ./checker
-    image: global-proof-checker
-    container_name: global-proof-checker
-    restart: unless-stopped
-    environment:
-      CHECK_THREADS: ${CHECK_THREADS:-2}
-
-  # runs the check jobs one at a time on the checker; a check goes on when the phone loses its connection
-  check-worker:
-    build: .
-    image: global-proof-api
-    container_name: global-proof-check-worker
-    restart: unless-stopped
-    command: ["python", "-m", "app.checks"]
-    env_file: .env
-    environment:
-      DATABASE_URL: postgresql+psycopg://globalproof:${POSTGRES_PASSWORD}@db:5432/globalproof
-      CHECKER_URL: http://checker:8090
-    depends_on:
-      db:
-        condition: service_healthy
-      api:
-        condition: service_started
-      checker:
-        condition: service_started
-
   # downloads the model once (about 4.7 GB) into the project folder models/, then exits
   model-init:
     image: curlimages/curl:8.11.1

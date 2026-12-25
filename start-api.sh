@@ -11,4 +11,6 @@ if [ -x /opt/grobid/grobid-service/bin/grobid-service ]; then
     GROBID_SERVICE_OPTS="--add-opens java.base/java.lang=ALL-UNNAMED --add-opens java.base/sun.nio.ch=ALL-UNNAMED --add-opens java.base/java.io=ALL-UNNAMED" \
     ./grobid-service/bin/grobid-service >/tmp/grobid.log 2>&1 & )
 fi
+# The checker (levels 1-2 whenever the device is online) and its jobs' loop
+sh /srv/start-checker.sh
 exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --proxy-headers --forwarded-allow-ips "*" --workers 2
